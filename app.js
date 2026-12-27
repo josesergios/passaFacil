@@ -111,6 +111,7 @@ const firebaseConfig = {
   appId: '1:47007722475:web:6918acc180457fad3687ae',
 };
 
+const ALLOWED_OWNER_EMAIL = 'sergiovictor10.sv10@gmail.com';
 const IS_DEMO_MODE =
   !firebaseConfig.apiKey ||
   firebaseConfig.apiKey === 'SUA_API_KEY' ||
@@ -332,6 +333,19 @@ function seedDemoItemsIfNeeded() {
 // AUTENTICAÇÃO (FIREBASE AUTH + FALLBACK DEMO)
 // ============================================================================
 function handleAuthChange(user) {
+  if (
+    !IS_DEMO_MODE &&
+    user &&
+    (user.email || '').toLowerCase() !== ALLOWED_OWNER_EMAIL.toLowerCase()
+  ) {
+    signOut(auth).catch(() => {});
+    state.user = null;
+    updateAccountUI();
+    updatePanelsVisibility();
+    showToast('Acesso restrito: este app é exclusivo da conta autorizada.', 'error');
+    return;
+  }
+
   state.user = user;
   updateAccountUI();
   updatePanelsVisibility();
@@ -367,7 +381,13 @@ async function signInWithGoogleHandler() {
 
   try {
     const provider = new GoogleAuthProvider();
-    await signInWithPopup(auth, provider);
+    const result = await signInWithPopup(auth, provider);
+    if ((result.user?.email || '').toLowerCase() !== ALLOWED_OWNER_EMAIL.toLowerCase()) {
+      await signOut(auth);
+      closeModal('authModal');
+      showToast('Acesso restrito: este app é exclusivo da conta autorizada.', 'error');
+      return;
+    }
     closeModal('authModal');
     showToast('Login com Google realizado!', 'success');
   } catch (err) {

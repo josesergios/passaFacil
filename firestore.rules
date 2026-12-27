@@ -2,8 +2,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isSignedIn() {
-      return request.auth != null;
+    // Trava exclusiva para a conta Google do proprietário
+    function isOwnerAccount() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'sergiovictor10.sv10@gmail.com';
     }
 
     function isValidContent(val) {
@@ -15,11 +18,11 @@ service cloud.firestore {
     }
 
     // 1. Coleção privada: /users/{uid}/items/{itemId}
-    // Apenas o próprio usuário autenticado pode ler, criar (com schema e < 50 KB) e excluir.
+    // Apenas o proprietário autorizado (e seu próprio uid) pode ler, criar (< 50 KB) e excluir.
     match /users/{uid}/items/{itemId} {
-      allow read, delete: if isSignedIn() && request.auth.uid == uid;
+      allow read, delete: if isOwnerAccount() && request.auth.uid == uid;
 
-      allow create: if isSignedIn()
+      allow create: if isOwnerAccount()
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['content', 'type', 'createdAt'])
         && isValidContent(request.resource.data.content)
@@ -31,7 +34,7 @@ service cloud.firestore {
 
     // 2. Coleção temporária: /drops/{code6Digits}
     // Campos: { content, type, createdAt, expiresAt, burnAfterReading, ownerUid }
-    // Política TTL ativa no campo `expiresAt` da coleção `drops`.
+    // Apenas o proprietário cria/revoga; terceiros só abrem via código exato (get) sem login.
     match /drops/{code6Digits} {
       // Bloquear listagem geral para evitar varredura de códigos ativos
       allow list: if false;
@@ -40,8 +43,8 @@ service cloud.firestore {
       allow get: if resource != null
         && request.time < resource.data.expiresAt;
 
-      // Permitir criação apenas autenticado, com schema estrito, conteúdo < 50 KB e validade <= 25h
-      allow create: if isSignedIn()
+      // Permitir criação apenas pela conta proprietária, com schema estrito, < 50 KB e validade <= 25h
+      allow create: if isOwnerAccount()
         && code6Digits.matches('^[0-9]{6}$')
         && request.resource.data.keys().hasOnly([
           'content',
@@ -63,10 +66,10 @@ service cloud.firestore {
       // Documentos temporários são imutáveis
       allow update: if false;
 
-      // Permitir exclusão pelo dono ou quando burnAfterReading == true (enquanto ainda válido)
+      // Permitir exclusão pelo proprietário ou quando burnAfterReading == true (enquanto ainda válido)
       allow delete: if resource != null
         && (
-          (isSignedIn() && request.auth.uid == resource.data.ownerUid)
+          (isOwnerAccount() && request.auth.uid == resource.data.ownerUid)
           || (resource.data.burnAfterReading == true && request.time < resource.data.expiresAt)
         );
     }

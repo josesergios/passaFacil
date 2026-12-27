@@ -47,6 +47,11 @@ test('firestore.rules mantém todas as garantias de segurança da auditoria (not
   assert.ok(rules.includes('resource != null'), 'Deve proteger dereferência de resource.data');
   assert.ok(rules.includes('allow update: if false;'), 'Deve bloquear updates mutáveis');
   assert.ok(rules.includes('match /{document=**}'), 'Deve possuir regra explícita de default-deny');
+  assert.ok(rules.includes('request.auth.token.email_verified == true'), 'Deve exigir e-mail verificado');
+  assert.ok(
+    rules.includes("request.auth.token.email == 'sergiovictor10.sv10@gmail.com'"),
+    'Deve restringir acesso autenticado exclusivamente ao e-mail do proprietário'
+  );
 });
 
 test('index.html contém todos os IDs referenciados por app.js', () => {
