@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Coleção privada: /users/{uid}/items/{itemId}
+    match /users/{uid}/items/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // 2. Coleção temporária: /drops/{code6Digits}
+    // Campos esperados: { content, type, createdAt, expiresAt, burnAfterReading, ownerUid }
+    // Lembre-se de ativar a política TTL no campo `expiresAt` da coleção `drops`.
+    match /drops/{code6Digits} {
+      // Bloquear listagem geral para evitar varredura de códigos
+      allow list: if false;
+
+      // Permitir leitura direta (get) sem login apenas se ainda não expirou
+      allow get: if request.time < resource.data.expiresAt;
+
+      // Permitir criação apenas autenticado e com conteúdo < 50 KB
+      allow create: if request.auth != null
+        && code6Digits.matches('^[0-9]{6}$')
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.content is string
+        && request.resource.data.content.utf8().size() > 0
+        && request.resource.data.content.utf8().size() < 51200
+        && request.resource.data.type in ['LINK', 'TEXTO', 'NOTA']
+        && request.resource.data.burnAfterReading is bool
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time;
+
+      // Documentos temporários não podem ser alterados após criação
+      allow update: if false;
+
+      // Permitir exclusão pelo dono ou quando burnAfterReading == true
+      allow delete: if (request.auth != null && request.auth.uid == resource.data.ownerUid)
+        || resource.data.burnAfterReading == true;
+    }
+  }
+}

@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#091016" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="PassaFácil — Transferência segura e área de transferência em tempo real entre PC e celular, com Entrega Segura por código de 6 dígitos." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PassaFácil" />
+
+  <title>PassaFácil — Transferência Segura PC ↔ Celular</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
+  <!-- Tipografia Inter + JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./styles.css" />
+
+  <!-- Biblioteca leve de QR Code via CDN (sem dependências) -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" crossorigin="anonymous" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Cabeçalho Fixo -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 9h14" />
+              <path d="m14 5 4 4-4 4" />
+              <path d="M20 15H6" />
+              <path d="m10 11-4 4 4 4" />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1 class="brand-name">PassaFácil</h1>
+            <span class="status-badge" id="statusBadge" aria-live="polite">
+              <span class="status-dot" id="statusDot"></span>
+              <span id="statusText">PC ↔ Celular • Online</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <button
+            type="button"
+            class="icon-btn hidden"
+            id="installPwaBtn"
+            title="Instalar aplicativo"
+            aria-label="Instalar PassaFácil como aplicativo"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+          </button>
+
+          <button type="button" class="account-btn" id="accountBtn" aria-label="Conta e login">
+            <span class="account-avatar" id="accountAvatar" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+            </span>
+            <span class="account-label" id="accountLabel">Entrar</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Conteúdo Principal -->
+    <main class="app-main">
+      <!-- Aviso de Modo Demonstração (oculto automaticamente quando Firebase real está configurado) -->
+      <div class="demo-banner hidden" id="demoBanner" role="status">
+        <div class="demo-banner-content">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+          <span><strong>Modo Demo Local:</strong> configure suas chaves do Firebase em <code>app.js</code> para sincronizar entre dispositivos reais.</span>
+        </div>
+        <button type="button" class="demo-banner-close" id="dismissDemoBanner" aria-label="Fechar aviso">×</button>
+      </div>
+
+      <!-- Seletor Segmentado -->
+      <nav class="segmented-control" role="tablist" aria-label="Modos de transferência">
+        <button
+          type="button"
+          role="tab"
+          id="tabPersonal"
+          class="segment-btn active"
+          aria-selected="true"
+          aria-controls="panelPersonal"
+          data-mode="personal"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+          <span>Modo Pessoal</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="tabSafeDrop"
+          class="segment-btn"
+          aria-selected="false"
+          aria-controls="panelSafeDrop"
+          data-mode="safedrop"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <path d="m9 12 2 2 4-4" />
+          </svg>
+          <span>Entrega Segura</span>
+        </button>
+      </nav>
+
+      <!-- ======================================================
+           PAINEL 1: MODO PESSOAL (AUTENTICADO)
+           ====================================================== -->
+      <section id="panelPersonal" class="mode-panel" role="tabpanel" aria-labelledby="tabPersonal">
+        <!-- Estado Deslogado -->
+        <div class="card auth-gate-card hidden" id="personalAuthGate">
+          <div class="auth-gate-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="14" height="10" rx="2" />
+              <line x1="6" y1="17" x2="12" y2="17" />
+              <line x1="9" y1="13" x2="9" y2="17" />
+              <rect x="14" y="9" width="8" height="12" rx="2" />
+              <line x1="18" y1="18" x2="18.01" y2="18" />
+            </svg>
+          </div>
+          <h2>Sincronize seu PC e Celular</h2>
+          <p class="muted-text">
+            Faça login para manter sua área de transferência pessoal sincronizada em tempo real.
+            Links, textos, trechos de código e anotações rápidas em 1 clique.
+          </p>
+          <div class="auth-gate-actions">
+            <button type="button" class="btn btn-primary btn-full" id="gateSignInBtn">
+              Entrar na minha conta
+            </button>
+            <button type="button" class="btn btn-ghost btn-full" id="gateGoToReceiveBtn">
+              Estou num PC de terceiros • Receber com Código
+            </button>
+          </div>
+        </div>
+
+        <!-- Conteúdo Autenticado -->
+        <div id="personalAuthedContent" class="stack-md hidden">
+          <!-- Compositor Rápido -->
+          <form class="card composer-card" id="personalComposerForm">
+            <div class="card-header-row">
+              <label for="personalInput" class="section-label">Enviar para seus dispositivos</label>
+              <span class="byte-counter" id="personalByteCounter">0 / 50 KB</span>
+            </div>
+
+            <textarea
+              id="personalInput"
+              class="input-textarea"
+              rows="3"
+              placeholder="Cole um link, texto, comando ou anotação rápida..."
+              maxlength="51200"
+              required
+            ></textarea>
+
+            <div class="composer-footer">
+              <div class="type-pills" role="group" aria-label="Tipo de conteúdo">
+                <button type="button" class="type-pill active" data-type="AUTO">Auto</button>
+                <button type="button" class="type-pill" data-type="LINK">Link</button>
+                <button type="button" class="type-pill" data-type="TEXTO">Texto</button>
+                <button type="button" class="type-pill" data-type="NOTA">Nota</button>
+              </div>
+
+              <div class="composer-btns">
+                <button type="button" class="btn btn-secondary btn-sm" id="pasteClipboardBtn" title="Colar da área de transferência">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                    <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+                  </svg>
+                  <span>Colar</span>
+                </button>
+                <button type="submit" class="btn btn-primary btn-sm" id="personalSendBtn">
+                  <span>Enviar</span>
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="22" y1="2" x2="11" y2="13" />
+                    <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <!-- Lista em Tempo Real -->
+          <div class="list-header">
+            <h2 class="list-title">Área de Transferência</h2>
+            <span class="list-count" id="personalItemCount">0 itens</span>
+          </div>
+
+          <div class="items-list" id="personalItemsList" aria-live="polite">
+            <!-- Itens renderizados dinamicamente via JS -->
+          </div>
+
+          <div class="empty-state card hidden" id="personalEmptyState">
+            <div class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+              </svg>
+            </div>
+            <p class="empty-title">Nenhum item sincronizado ainda</p>
+            <p class="muted-text">Cole qualquer texto ou link acima — ele aparecerá instantaneamente no seu outro dispositivo.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======================================================
+           PAINEL 2: ENTREGA SEGURA (CÓDIGO TEMPORÁRIO 6 DÍGITOS)
+           ====================================================== -->
+      <section id="panelSafeDrop" class="mode-panel hidden" role="tabpanel" aria-labelledby="tabSafeDrop">
+        <div class="stack-md">
+          <!-- Cartão de Acesso Ativo (destaque com glow ciano) -->
+          <article class="card active-drop-card hidden" id="activeDropCard" aria-live="polite">
+            <div class="active-drop-top">
+              <span class="pill-live">
+                <span class="pulse-dot"></span>
+                Entrega Ativa
+              </span>
+              <div class="countdown-badge" id="activeDropCountdown" title="Tempo restante">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" />
+                  <polyline points="12 6 12 12 16 14" />
+                </svg>
+                <span class="mono" id="countdownText">10:00</span>
+              </div>
+            </div>
+
+            <div class="code-showcase" id="copyCodeShowcase" role="button" tabindex="0" title="Clique para copiar o código">
+              <span class="code-label">Código de acesso único</span>
+              <div class="code-digits mono" id="activeDropCode">000-000</div>
+              <span class="code-hint">Toque para copiar o código</span>
+            </div>
+
+            <div class="active-drop-meta">
+              <span class="meta-chip hidden" id="activeDropBurnBadge">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+                </svg>
+                Autodestrói ao abrir
+              </span>
+              <span class="meta-chip" id="activeDropTypeBadge">TEXTO</span>
+            </div>
+
+            <div class="active-drop-actions">
+              <button type="button" class="btn btn-primary" id="copyDropLinkBtn">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                </svg>
+                <span>Copiar Link</span>
+              </button>
+              <button type="button" class="btn btn-secondary" id="showQrCodeBtn">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="7" height="7" />
+                  <rect x="14" y="3" width="7" height="7" />
+                  <rect x="3" y="14" width="7" height="7" />
+                  <path d="M14 14h3v3h-3z" />
+                  <path d="M18 18h3v3h-3z" />
+                  <path d="M14 20h2" />
+                  <path d="M20 14v2" />
+                </svg>
+                <span>Ver QR Code</span>
+              </button>
+            </div>
+
+            <button type="button" class="btn-link-danger" id="revokeActiveDropBtn">
+              Revogar e destruir agora
+            </button>
+          </article>
+
+          <!-- Receber com Código (acessível mesmo deslogado!) -->
+          <section class="card receive-card" id="receiveSection">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">Receber com Código</h2>
+                <p class="card-subtitle">Acesse sem login em qualquer computador de terceiros</p>
+              </div>
+              <span class="tag tag-accent">Sem Login</span>
+            </div>
+
+            <form class="receive-form" id="receiveCodeForm">
+              <div class="code-input-wrap">
+                <input
+                  type="text"
+                  id="receiveCodeInput"
+                  class="code-input mono"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  placeholder="842-190"
+                  maxlength="7"
+                  aria-label="Digite o código de 6 dígitos"
+                  required
+                />
+              </div>
+              <button type="submit" class="btn btn-primary" id="receiveCodeBtn">
+                Abrir
+              </button>
+            </form>
+
+            <!-- Resultado recebido -->
+            <div class="received-result hidden" id="receivedResultBox">
+              <div class="received-result-header">
+                <span class="tag" id="receivedTypeTag">TEXTO</span>
+                <span class="burn-notice hidden" id="receivedBurnNotice">
+                  🔥 Autodestruído do servidor
+                </span>
+              </div>
+              <div class="received-content" id="receivedContentText"></div>
+              <div class="received-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="copyReceivedBtn">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                  <span>Copiar Conteúdo</span>
+                </button>
+                <a href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm hidden" id="openReceivedLinkBtn">
+                  Abrir Link ↗
+                </a>
+                <button type="button" class="btn btn-ghost btn-sm" id="clearReceivedBtn">
+                  Limpar
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Criar Nova Entrega Segura -->
+          <section class="card create-drop-card" id="createDropSection">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">Criar Entrega Segura</h2>
+                <p class="card-subtitle">Gere um código de 6 dígitos com expiração automática</p>
+              </div>
+              <span class="byte-counter" id="dropByteCounter">0 / 50 KB</span>
+            </div>
+
+            <!-- Aviso se deslogado -->
+            <div class="inline-auth-notice hidden" id="dropAuthNotice">
+              <p>Para <strong>criar</strong> uma Entrega Segura, entre na sua conta. Receber códigos acima já funciona sem login.</p>
+              <button type="button" class="btn btn-secondary btn-sm" id="dropSignInBtn">Entrar agora</button>
+            </div>
+
+            <form id="createDropForm" class="stack-sm">
+              <textarea
+                id="dropContentInput"
+                class="input-textarea"
+                rows="3"
+                placeholder="Cole o texto, link ou código que deseja abrir em outro PC sem logar..."
+                maxlength="51200"
+                required
+              ></textarea>
+
+              <!-- Seletor de Validade -->
+              <div class="field-group">
+                <span class="field-label">Validade do código</span>
+                <div class="ttl-selector" role="radiogroup" aria-label="Validade da entrega">
+                  <button type="button" class="ttl-btn active" data-ttl="10" aria-checked="true" role="radio">10 min</button>
+                  <button type="button" class="ttl-btn" data-ttl="60" aria-checked="false" role="radio">1h</button>
+                  <button type="button" class="ttl-btn" data-ttl="1440" aria-checked="false" role="radio">24h</button>
+                </div>
+              </div>
+
+              <!-- Toggle Autodestruir ao abrir -->
+              <label class="toggle-row" for="burnAfterReadingToggle">
+                <div class="toggle-info">
+                  <span class="toggle-title">Autodestruir ao abrir</span>
+                  <span class="toggle-desc">Apaga imediatamente após a primeira leitura</span>
+                </div>
+                <span class="switch">
+                  <input type="checkbox" id="burnAfterReadingToggle" checked />
+                  <span class="switch-slider"></span>
+                </span>
+              </label>
+
+              <button type="submit" class="btn btn-primary btn-full" id="createDropSubmitBtn">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+                <span>Gerar Código Seguro</span>
+              </button>
+            </form>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <!-- Rodapé Sutil -->
+    <footer class="app-footer">
+      <span>PassaFácil • Privacidade sem login em PCs de terceiros</span>
+    </footer>
+  </div>
+
+  <!-- ======================================================
+       MODAL: CONTA / LOGIN (FIREBASE AUTH)
+       ====================================================== -->
+  <div class="modal-backdrop hidden" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="authModalTitle">Conta PassaFácil</h3>
+        <button type="button" class="modal-close" data-close-modal="authModal" aria-label="Fechar">×</button>
+      </div>
+
+      <!-- Conteúdo quando DESLOGADO -->
+      <div id="authModalSignedOut" class="stack-sm">
+        <p class="muted-text">Entre com sua conta para sincronizar o Modo Pessoal e criar Entregas Seguras.</p>
+
+        <button type="button" class="btn btn-google btn-full" id="googleSignInBtn">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path fill="#EA4335" d="M12 5.04c1.64 0 3.12.56 4.28 1.66l3.2-3.2C17.52 1.67 14.96.64 12 .64 7.31.64 3.26 3.33 1.29 7.26l3.73 2.89C5.9 7.5 8.71 5.04 12 5.04z"/>
+            <path fill="#4285F4" d="M23.49 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.44c-.28 1.49-1.12 2.75-2.38 3.6l3.67 2.85c2.15-1.98 3.76-4.9 3.76-8.66z"/>
+            <path fill="#FBBC05" d="M5.02 14.85A7.14 7.14 0 0 1 4.64 12c0-.99.17-1.95.38-2.85L1.29 6.26A11.96 11.96 0 0 0 0 12c0 1.94.46 3.77 1.29 5.39l3.73-2.54z"/>
+            <path fill="#34A853" d="M12 23.36c3.24 0 5.96-1.07 7.95-2.9l-3.67-2.85c-1.07.72-2.44 1.15-4.28 1.15-3.29 0-6.1-2.22-7.1-5.21l-3.73 2.54C3.26 20.67 7.31 23.36 12 23.36z"/>
+          </svg>
+          <span>Continuar com Google</span>
+        </button>
+
+        <div class="divider"><span>ou use e-mail e senha</span></div>
+
+        <form id="emailAuthForm" class="stack-sm">
+          <input type="email" id="authEmail" class="input-field" placeholder="seu@email.com" autocomplete="email" required />
+          <input type="password" id="authPassword" class="input-field" placeholder="Senha (mín. 6 caracteres)" autocomplete="current-password" minlength="6" required />
+          <div class="auth-form-btns">
+            <button type="submit" class="btn btn-primary" data-auth-action="signin">Entrar</button>
+            <button type="button" class="btn btn-secondary" id="emailSignUpBtn">Criar conta</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Conteúdo quando LOGADO -->
+      <div id="authModalSignedIn" class="stack-sm hidden">
+        <div class="profile-summary">
+          <div class="profile-avatar-lg" id="profileAvatarLg">PF</div>
+          <div class="profile-info">
+            <strong id="profileName">Usuário</strong>
+            <span class="muted-text" id="profileEmail">email@exemplo.com</span>
+          </div>
+        </div>
+        <div class="profile-meta-box">
+          <span>Modo: <strong id="profileBackendMode">Firebase Firestore</strong></span>
+        </div>
+        <button type="button" class="btn btn-danger btn-full" id="signOutBtn">
+          Sair da conta
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================
+       MODAL: QR CODE DA ENTREGA SEGURA
+       ====================================================== -->
+  <div class="modal-backdrop hidden" id="qrModal" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+    <div class="modal-card modal-qr">
+      <div class="modal-header">
+        <h3 id="qrModalTitle">QR Code — Entrega Segura</h3>
+        <button type="button" class="modal-close" data-close-modal="qrModal" aria-label="Fechar">×</button>
+      </div>
+
+      <p class="muted-text text-center">Escaneie com a câmera do celular ou compartilhe o código abaixo:</p>
+
+      <div class="qr-frame" id="qrCanvasContainer" aria-label="QR Code de acesso rápido"></div>
+
+      <div class="qr-code-footer">
+        <span class="mono qr-code-text" id="qrModalCodeText">842-190</span>
+        <button type="button" class="btn btn-primary btn-full" id="qrCopyLinkBtn">
+          Copiar Link Direto
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de Feedback -->
+  <div class="toast-container" id="toastContainer" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
