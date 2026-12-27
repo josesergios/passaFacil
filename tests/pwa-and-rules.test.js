@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('manifest.json atende todos os requisitos PWA Android e aponta para ícones existentes', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, './');
+  assert.equal(manifest.theme_color, '#091016');
+  assert.equal(manifest.background_color, '#091016');
+
+  const sizes = manifest.icons.map((i) => i.sizes);
+  assert.ok(sizes.includes('192x192'), 'Deve incluir ícone 192x192');
+  assert.ok(sizes.includes('512x512'), 'Deve incluir ícone 512x512');
+
+  for (const icon of manifest.icons) {
+    const filePath = path.join(ROOT, icon.src.replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(filePath), `Ícone ausente no disco: ${icon.src}`);
+    assert.ok(fs.statSync(filePath).size > 0, `Ícone vazio: ${icon.src}`);
+  }
+});
+
+test('sw.js faz cache de todos os arquivos estáticos essenciais e ignora APIs do Firebase', () => {
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+
+  for (const asset of ['./index.html', './styles.css', './app.js', './utils.js', './manifest.json']) {
+    assert.ok(sw.includes(`'${asset}'`), `sw.js deve incluir ${asset} no cache estático`);
+  }
+  assert.ok(sw.includes('firestore.googleapis.com'), 'sw.js deve ignorar chamadas do Firestore');
+  assert.ok(sw.includes('identitytoolkit.googleapis.com'), 'sw.js deve ignorar chamadas do Firebase Auth');
+});
+
+test('firestore.rules mantém todas as garantias de segurança da auditoria (nota >= 4)', () => {
+  const rules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+
+  assert.ok(rules.includes("rules_version = '2';"), 'Deve usar rules_version 2');
+  assert.ok(rules.includes('allow list: if false;'), 'Deve bloquear listagem em /drops');
+  assert.ok(rules.includes('keys().hasOnly('), 'Deve restringir schema com keys().hasOnly');
+  assert.ok(rules.includes('51200'), 'Deve limitar conteúdo a 50 KB');
+  assert.ok(rules.includes('createdAt == request.time'), 'Deve validar createdAt == request.time');
+  assert.ok(rules.includes("duration.value(25, 'h')"), 'Deve limitar validade máxima do expiresAt');
+  assert.ok(rules.includes('resource != null'), 'Deve proteger dereferência de resource.data');
+  assert.ok(rules.includes('allow update: if false;'), 'Deve bloquear updates mutáveis');
+  assert.ok(rules.includes('match /{document=**}'), 'Deve possuir regra explícita de default-deny');
+});
+
+test('index.html contém todos os IDs referenciados por app.js', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const appJs = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+
+  assert.ok(html.includes('<script type="module" src="./app.js"></script>'));
+  assert.ok(html.includes('<link rel="manifest" href="./manifest.json" />'));
+
+  const idRefs = [...appJs.matchAll(/\$\('([^']+)'\)/g)].map((m) => m[1]);
+  assert.ok(idRefs.length > 20, 'Deve extrair referências de IDs do DOM em app.js');
+
+  for (const id of idRefs) {
+    assert.ok(
+      html.includes(`id="${id}"`),
+      `ID "${id}" referenciado em app.js não encontrado em index.html`
+    );
+  }
+});

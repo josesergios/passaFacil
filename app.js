@@ -85,6 +85,21 @@ import {
   serverTimestamp,
   Timestamp,
 } from 'https://www.gstatic.com/firebasejs/11.3.1/firebase-firestore.js';
+import {
+  MAX_BYTES,
+  getByteSize,
+  formatByteCounter,
+  isUrl,
+  looksLikeCode,
+  detectContentType,
+  formatCodeDisplay,
+  generateSixDigitCode,
+  buildDropUrl,
+  formatRelativeTime,
+  formatCountdown,
+  getInitials,
+  mapAuthError,
+} from './utils.js';
 
 // ============================================================================
 // CONFIGURAÇÃO DO FIREBASE (Projeto isolado: passafacil-app-2026)
@@ -98,7 +113,6 @@ const firebaseConfig = {
   appId: '1:47007722475:web:6918acc180457fad3687ae',
 };
 
-const MAX_BYTES = 51200; // 50 KB
 const IS_DEMO_MODE =
   !firebaseConfig.apiKey ||
   firebaseConfig.apiKey === 'SUA_API_KEY' ||
@@ -218,94 +232,8 @@ const els = {
 };
 
 // ============================================================================
-// UTILITÁRIOS
+// UTILITÁRIOS DE INTERFACE (DOM / Clipboard / Toast)
 // ============================================================================
-const textEncoder = new TextEncoder();
-
-function getByteSize(str) {
-  return textEncoder.encode(str || '').length;
-}
-
-function formatByteCounter(bytes) {
-  if (bytes < 1024) return `${bytes} B / 50 KB`;
-  return `${(bytes / 1024).toFixed(1)} KB / 50 KB`;
-}
-
-function isUrl(text) {
-  const trimmed = text.trim();
-  if (!/^https?:\/\/[^\s]+$/i.test(trimmed)) return false;
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-function looksLikeCode(text) {
-  const trimmed = text.trim();
-  if (isUrl(trimmed)) return false;
-  const codePatterns = [
-    /^\s*(const|let|var|function|import|export|class|def|SELECT|INSERT|curl|git|npm|npx|docker|ssh)\b/m,
-    /[{}\[\]];?\s*$/m,
-    /=>/,
-    /<\/?[a-z][\s\S]*>/i,
-  ];
-  return codePatterns.some((rx) => rx.test(trimmed));
-}
-
-function detectContentType(text, manualType = 'AUTO') {
-  if (manualType && manualType !== 'AUTO') return manualType;
-  const trimmed = text.trim();
-  if (isUrl(trimmed)) return 'LINK';
-  if (trimmed.includes('\n') || trimmed.length > 180) return 'NOTA';
-  return 'TEXTO';
-}
-
-function formatCodeDisplay(code6) {
-  const clean = String(code6).replace(/\D/g, '').slice(0, 6);
-  if (clean.length <= 3) return clean;
-  return `${clean.slice(0, 3)}-${clean.slice(3)}`;
-}
-
-function generateSixDigitCode() {
-  const arr = new Uint32Array(1);
-  crypto.getRandomValues(arr);
-  const num = 100000 + (arr[0] % 900000);
-  return String(num);
-}
-
-function buildDropUrl(code6) {
-  const url = new URL(window.location.href);
-  url.search = '';
-  url.hash = '';
-  url.searchParams.set('code', code6);
-  return url.toString();
-}
-
-function formatRelativeTime(timestampMs) {
-  if (!timestampMs) return 'agora';
-  const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
-  if (diffSec < 15) return 'agora';
-  if (diffSec < 60) return `há ${diffSec}s`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `há ${diffMin} min`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `há ${diffHr}h`;
-  const diffDays = Math.floor(diffHr / 24);
-  return `há ${diffDays}d`;
-}
-
-function formatCountdown(msRemaining) {
-  const totalSec = Math.max(0, Math.floor(msRemaining / 1000));
-  const hrs = Math.floor(totalSec / 3600);
-  const mins = Math.floor((totalSec % 3600) / 60);
-  const secs = totalSec % 60;
-  const pad = (n) => String(n).padStart(2, '0');
-  if (hrs > 0) return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
-  return `${pad(mins)}:${pad(secs)}`;
-}
-
 async function copyToClipboard(text, successMsg = 'Copiado para a área de transferência!') {
   try {
     if (navigator.clipboard && window.isSecureContext) {
@@ -341,14 +269,6 @@ function showToast(message, variant = 'default') {
     toast.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
     setTimeout(() => toast.remove(), 220);
   }, 2800);
-}
-
-function getInitials(nameOrEmail) {
-  if (!nameOrEmail) return 'PF';
-  const clean = nameOrEmail.trim();
-  const parts = clean.split(/\s+/);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return clean.slice(0, 2).toUpperCase();
 }
 
 // ============================================================================
@@ -510,19 +430,6 @@ async function signOutHandler() {
     console.error('Erro ao sair:', err);
     showToast('Erro ao sair da conta.', 'error');
   }
-}
-
-function mapAuthError(code) {
-  const map = {
-    'auth/invalid-credential': 'E-mail ou senha incorretos.',
-    'auth/user-not-found': 'Conta não encontrada.',
-    'auth/wrong-password': 'Senha incorreta.',
-    'auth/email-already-in-use': 'Este e-mail já está em uso.',
-    'auth/weak-password': 'A senha deve ter pelo menos 6 caracteres.',
-    'auth/popup-closed-by-user': 'Login cancelado.',
-    'auth/unauthorized-domain': 'Domínio não autorizado no Firebase Auth.',
-  };
-  return map[code] || 'Não foi possível autenticar. Tente novamente.';
 }
 
 // ============================================================================
