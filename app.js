@@ -196,14 +196,12 @@ const els = {
   receiveCodeBtn: $('receiveCodeBtn'),
   receivedResultBox: $('receivedResultBox'),
   receivedTypeTag: $('receivedTypeTag'),
-  receivedBurnNotice: $('receivedBurnNotice'),
   receivedContentText: $('receivedContentText'),
   copyReceivedBtn: $('copyReceivedBtn'),
   openReceivedLinkBtn: $('openReceivedLinkBtn'),
   clearReceivedBtn: $('clearReceivedBtn'),
 
-  dropAuthNotice: $('dropAuthNotice'),
-  dropSignInBtn: $('dropSignInBtn'),
+  createDropSection: $('createDropSection'),
   createDropForm: $('createDropForm'),
   dropContentInput: $('dropContentInput'),
   dropByteCounter: $('dropByteCounter'),
@@ -675,12 +673,7 @@ async function receiveSafeDrop(rawCode) {
     }
 
     renderReceivedDrop(dropData);
-    showToast(
-      dropData.burnAfterReading
-        ? 'Conteúdo aberto e autodestruído do servidor!'
-        : 'Entrega Segura aberta com sucesso!',
-      'success'
-    );
+    showToast('Entrega Segura aberta com sucesso!', 'success');
   } catch (err) {
     console.error('Erro ao abrir Entrega Segura:', err);
     if (err.code === 'permission-denied') {
@@ -774,7 +767,7 @@ function updatePanelsVisibility() {
   const isAuthed = Boolean(state.user);
   els.personalAuthGate.classList.toggle('hidden', isAuthed);
   els.personalAuthedContent.classList.toggle('hidden', !isAuthed);
-  els.dropAuthNotice.classList.toggle('hidden', isAuthed);
+  els.createDropSection.classList.toggle('hidden', !isAuthed);
   els.createDropSubmitBtn.disabled = !isAuthed;
 }
 
@@ -922,7 +915,6 @@ function renderReceivedDrop(dropData) {
   const type = dropData.type || 'TEXTO';
   els.receivedTypeTag.textContent = type;
   els.receivedTypeTag.className = `tag tag-${type.toLowerCase()}`;
-  els.receivedBurnNotice.classList.toggle('hidden', !dropData.burnAfterReading);
 
   els.receivedContentText.textContent = dropData.content;
   els.receivedContentText.classList.toggle('is-code', looksLikeCode(dropData.content));
@@ -999,7 +991,6 @@ function bindEvents() {
   // Botões de Conta / Auth
   els.accountBtn.addEventListener('click', () => openModal('authModal'));
   els.gateSignInBtn.addEventListener('click', () => openModal('authModal'));
-  els.dropSignInBtn.addEventListener('click', () => openModal('authModal'));
   els.gateGoToReceiveBtn.addEventListener('click', () => {
     setMode('safedrop');
     els.receiveCodeInput.focus();

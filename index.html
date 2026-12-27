@@ -316,9 +316,6 @@
             <div class="received-result hidden" id="receivedResultBox">
               <div class="received-result-header">
                 <span class="tag" id="receivedTypeTag">TEXTO</span>
-                <span class="burn-notice hidden" id="receivedBurnNotice">
-                  🔥 Autodestruído do servidor
-                </span>
               </div>
               <div class="received-content" id="receivedContentText"></div>
               <div class="received-actions">
@@ -339,20 +336,14 @@
             </div>
           </section>
 
-          <!-- Criar Nova Entrega Segura -->
-          <section class="card create-drop-card" id="createDropSection">
+          <!-- Criar Nova Entrega Segura (visível apenas quando autenticado) -->
+          <section class="card create-drop-card hidden" id="createDropSection">
             <div class="card-header-row">
               <div>
                 <h2 class="card-title">Criar Entrega Segura</h2>
                 <p class="card-subtitle">Gere um código de 6 dígitos com expiração automática</p>
               </div>
               <span class="byte-counter" id="dropByteCounter">0 / 50 KB</span>
-            </div>
-
-            <!-- Aviso se deslogado -->
-            <div class="inline-auth-notice hidden" id="dropAuthNotice">
-              <p>Para <strong>criar</strong> uma Entrega Segura, entre na sua conta. Receber códigos acima já funciona sem login.</p>
-              <button type="button" class="btn btn-secondary btn-sm" id="dropSignInBtn">Entrar agora</button>
             </div>
 
             <form id="createDropForm" class="stack-sm">
