@@ -87,15 +87,15 @@ import {
 } from 'https://www.gstatic.com/firebasejs/11.3.1/firebase-firestore.js';
 
 // ============================================================================
-// CONFIGURAÇÃO DO FIREBASE (Substitua pelos dados do seu projeto Firebase)
+// CONFIGURAÇÃO DO FIREBASE (Projeto isolado: passafacil-app-2026)
 // ============================================================================
 const firebaseConfig = {
-  apiKey: 'SUA_API_KEY',
-  authDomain: 'SEU_PROJETO.firebaseapp.com',
-  projectId: 'SEU_PROJETO',
-  storageBucket: 'SEU_PROJETO.firebasestorage.app',
-  messagingSenderId: '000000000000',
-  appId: '1:000000000000:web:0000000000000000000000',
+  apiKey: 'AIzaSyDxHwL-nVIajYoBaBYs5vt1lFKybMy-cUI',
+  authDomain: 'passafacil-app-2026.firebaseapp.com',
+  projectId: 'passafacil-app-2026',
+  storageBucket: 'passafacil-app-2026.firebasestorage.app',
+  messagingSenderId: '47007722475',
+  appId: '1:47007722475:web:6918acc180457fad3687ae',
 };
 
 const MAX_BYTES = 51200; // 50 KB
