@@ -1,0 +1,7 @@
+# Credenciais Firebase geradas no deploy via GitHub Actions Secret
+firebase-config.js
+firebase-applet-config.json
+
+# Arquivos de sistema
+.DS_Store
+Thumbs.db

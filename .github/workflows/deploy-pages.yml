@@ -1,0 +1,56 @@
+name: Deploy PassaFácil to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Montar pasta pública e gerar firebase-config.js a partir do Secret
+        env:
+          FIREBASE_CONFIG_JSON: ${{ secrets.FIREBASE_CONFIG_JSON }}
+        run: |
+          mkdir -p _site
+          cp index.html styles.css app.js utils.js manifest.json sw.js _site/
+          cp -r icons _site/
+          node -e "
+            const raw = process.env.FIREBASE_CONFIG_JSON;
+            if (!raw) throw new Error('Secret FIREBASE_CONFIG_JSON não configurado.');
+            const parsed = JSON.parse(raw);
+            const fs = require('fs');
+            fs.writeFileSync(
+              '_site/firebase-config.js',
+              'export const firebaseConfig = ' + JSON.stringify(parsed, null, 2) + ';\n'
+            );
+          "
+
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Enviar artefato do Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./_site
+
+      - name: Publicar no GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

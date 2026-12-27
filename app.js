@@ -100,19 +100,21 @@ import {
 } from './utils.js';
 
 // ============================================================================
-// CONFIGURAÇÃO DO FIREBASE (Projeto isolado: passafacil-app-2026)
+// CONFIGURAÇÃO DO FIREBASE
+// Carregada de ./firebase-config.js (gerado no deploy via GitHub Actions Secret
+// e ignorado no Git para evitar alertas de Secret Scanning).
 // ============================================================================
-const firebaseConfig = {
-  apiKey: 'AIzaSyDxHwL-nVIajYoBaBYs5vt1lFKybMy-cUI',
-  authDomain: 'passafacil-app-2026.firebaseapp.com',
-  projectId: 'passafacil-app-2026',
-  storageBucket: 'passafacil-app-2026.firebasestorage.app',
-  messagingSenderId: '47007722475',
-  appId: '1:47007722475:web:6918acc180457fad3687ae',
-};
+let firebaseConfig = null;
+try {
+  const cfgModule = await import('./firebase-config.js');
+  firebaseConfig = cfgModule.firebaseConfig || null;
+} catch {
+  firebaseConfig = null;
+}
 
 const ALLOWED_OWNER_EMAIL = 'sergiovictor10.sv10@gmail.com';
 const IS_DEMO_MODE =
+  !firebaseConfig ||
   !firebaseConfig.apiKey ||
   firebaseConfig.apiKey === 'SUA_API_KEY' ||
   firebaseConfig.projectId === 'SEU_PROJETO';

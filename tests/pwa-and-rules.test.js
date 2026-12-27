@@ -71,3 +71,12 @@ test('index.html contém todos os IDs referenciados por app.js', () => {
     );
   }
 });
+
+test('app.js não contém API Key hardcoded e .gitignore protege firebase-config.js', () => {
+  const appJs = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  const gitignore = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
+
+  assert.equal(/AIza[0-9A-Za-z_-]{20,}/.test(appJs), false, 'app.js não deve conter API Key hardcoded');
+  assert.ok(appJs.includes('./firebase-config.js'), 'app.js deve carregar ./firebase-config.js dinamicamente');
+  assert.ok(gitignore.includes('firebase-config.js'), '.gitignore deve ignorar firebase-config.js');
+});
