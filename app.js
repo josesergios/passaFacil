@@ -65,8 +65,6 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
 } from 'https://www.gstatic.com/firebasejs/11.3.1/firebase-auth.js';
@@ -213,10 +211,6 @@ const els = {
   authModalSignedOut: $('authModalSignedOut'),
   authModalSignedIn: $('authModalSignedIn'),
   googleSignInBtn: $('googleSignInBtn'),
-  emailAuthForm: $('emailAuthForm'),
-  authEmail: $('authEmail'),
-  authPassword: $('authPassword'),
-  emailSignUpBtn: $('emailSignUpBtn'),
   profileAvatarLg: $('profileAvatarLg'),
   profileName: $('profileName'),
   profileEmail: $('profileEmail'),
@@ -378,37 +372,6 @@ async function signInWithGoogleHandler() {
     showToast('Login com Google realizado!', 'success');
   } catch (err) {
     console.error('Erro no login Google:', err);
-    showToast(mapAuthError(err.code), 'error');
-  }
-}
-
-async function signInWithEmailHandler(email, password, isSignUp = false) {
-  if (IS_DEMO_MODE) {
-    const demoUser = {
-      uid: 'demo-user-01',
-      displayName: email.split('@')[0],
-      email,
-      photoURL: null,
-    };
-    demoStore.setUser(demoUser);
-    seedDemoItemsIfNeeded();
-    handleAuthChange(demoUser);
-    closeModal('authModal');
-    showToast('Conectado no Modo Demonstração!', 'accent');
-    return;
-  }
-
-  try {
-    if (isSignUp) {
-      await createUserWithEmailAndPassword(auth, email, password);
-      showToast('Conta criada e conectada!', 'success');
-    } else {
-      await signInWithEmailAndPassword(auth, email, password);
-      showToast('Bem-vindo de volta!', 'success');
-    }
-    closeModal('authModal');
-  } catch (err) {
-    console.error('Erro na autenticação por e-mail:', err);
     showToast(mapAuthError(err.code), 'error');
   }
 }
@@ -998,14 +961,6 @@ function bindEvents() {
   });
 
   els.googleSignInBtn.addEventListener('click', signInWithGoogleHandler);
-  els.emailAuthForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    signInWithEmailHandler(els.authEmail.value.trim(), els.authPassword.value, false);
-  });
-  els.emailSignUpBtn.addEventListener('click', () => {
-    if (!els.authEmail.reportValidity() || !els.authPassword.reportValidity()) return;
-    signInWithEmailHandler(els.authEmail.value.trim(), els.authPassword.value, true);
-  });
   els.signOutBtn.addEventListener('click', signOutHandler);
 
   // Fechar Modais (botão X ou clique no backdrop)

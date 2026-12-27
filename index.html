@@ -417,7 +417,7 @@
 
       <!-- Conteúdo quando DESLOGADO -->
       <div id="authModalSignedOut" class="stack-sm">
-        <p class="muted-text">Entre com sua conta para sincronizar o Modo Pessoal e criar Entregas Seguras.</p>
+        <p class="muted-text">Entre com sua conta Google para sincronizar o Modo Pessoal e criar Entregas Seguras.</p>
 
         <button type="button" class="btn btn-google btn-full" id="googleSignInBtn">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -428,17 +428,6 @@
           </svg>
           <span>Continuar com Google</span>
         </button>
-
-        <div class="divider"><span>ou use e-mail e senha</span></div>
-
-        <form id="emailAuthForm" class="stack-sm">
-          <input type="email" id="authEmail" class="input-field" placeholder="seu@email.com" autocomplete="email" required />
-          <input type="password" id="authPassword" class="input-field" placeholder="Senha (mín. 6 caracteres)" autocomplete="current-password" minlength="6" required />
-          <div class="auth-form-btns">
-            <button type="submit" class="btn btn-primary" data-auth-action="signin">Entrar</button>
-            <button type="button" class="btn btn-secondary" id="emailSignUpBtn">Criar conta</button>
-          </div>
-        </form>
       </div>
 
       <!-- Conteúdo quando LOGADO -->
