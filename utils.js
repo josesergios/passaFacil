@@ -115,7 +115,13 @@ export function mapAuthError(code) {
     'auth/email-already-in-use': 'Este e-mail já está em uso.',
     'auth/weak-password': 'A senha deve ter pelo menos 6 caracteres.',
     'auth/popup-closed-by-user': 'Login cancelado.',
+    'auth/popup-blocked': 'Pop-up bloqueado pelo navegador. Redirecionando...',
+    'auth/cancelled-popup-request': 'Solicitação de login cancelada. Tente novamente.',
+    'auth/network-request-failed': 'Falha de rede ao conectar ao Google. Verifique sua conexão.',
     'auth/unauthorized-domain': 'Domínio não autorizado no Firebase Auth.',
   };
-  return map[code] || 'Não foi possível autenticar. Tente novamente.';
+  if (map[code]) return map[code];
+  return code
+    ? `Não foi possível autenticar (${code}).`
+    : 'Não foi possível autenticar. Tente novamente.';
 }

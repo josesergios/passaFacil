@@ -65,6 +65,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged,
 } from 'https://www.gstatic.com/firebasejs/11.3.1/firebase-auth.js';
@@ -402,8 +404,10 @@ async function signInWithGoogleHandler() {
     return;
   }
 
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+
   try {
-    const provider = new GoogleAuthProvider();
     const result = await signInWithPopup(auth, provider);
     if ((result.user?.email || '').toLowerCase() !== ALLOWED_OWNER_EMAIL.toLowerCase()) {
       await signOut(auth);
@@ -415,6 +419,14 @@ async function signInWithGoogleHandler() {
     showToast('Login com Google realizado!', 'success');
   } catch (err) {
     console.error('Erro no login Google:', err);
+    if (
+      err.code === 'auth/popup-blocked' ||
+      err.code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      showToast(mapAuthError(err.code), 'accent');
+      await signInWithRedirect(auth, provider);
+      return;
+    }
     showToast(mapAuthError(err.code), 'error');
   }
 }
@@ -1203,6 +1215,10 @@ function init() {
     els.demoBanner.classList.remove('hidden');
     handleAuthChange(demoStore.getUser());
   } else {
+    getRedirectResult(auth).catch((err) => {
+      console.error('Erro no retorno do login Google:', err);
+      showToast(mapAuthError(err.code), 'error');
+    });
     onAuthStateChanged(auth, (user) => handleAuthChange(user));
   }
 

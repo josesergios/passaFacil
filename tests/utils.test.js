@@ -101,5 +101,6 @@ test('getInitials e mapAuthError tratam entradas válidas e fallback', () => {
   assert.equal(getInitials('sergio@email.com'), 'SE');
   assert.equal(getInitials(''), 'PF');
   assert.equal(mapAuthError('auth/unauthorized-domain'), 'Domínio não autorizado no Firebase Auth.');
-  assert.equal(mapAuthError('auth/unknown'), 'Não foi possível autenticar. Tente novamente.');
+  assert.equal(mapAuthError('auth/unknown'), 'Não foi possível autenticar (auth/unknown).');
+  assert.equal(mapAuthError(''), 'Não foi possível autenticar. Tente novamente.');
 });
