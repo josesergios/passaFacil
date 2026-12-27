@@ -2,7 +2,7 @@
    PassaFácil — Service Worker (PWA Android & Cache Estático)
    ========================================================================== */
 
-const CACHE_NAME = 'passafacil-static-v10';
+const CACHE_NAME = 'passafacil-static-v11';
 
 const STATIC_ASSETS = [
   './',
@@ -59,6 +59,8 @@ self.addEventListener('fetch', (event) => {
     'securetoken.googleapis.com',
     'www.googleapis.com',
     'firebaseinstallations.googleapis.com',
+    'apis.google.com',
+    'accounts.google.com',
   ];
   if (bypassHosts.some((host) => url.hostname.includes(host))) {
     return;
@@ -78,22 +80,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Arquivos estáticos da mesma origem: Cache-First com atualização em segundo plano
+  // Mesma origem: ícones usam Cache-First; JS/CSS/JSON usam Network-First para evitar cache travado
   if (url.origin === self.location.origin) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const networkFetch = fetch(request)
-          .then((response) => {
-            if (response && response.status === 200) {
-              const clone = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-            }
-            return response;
-          })
-          .catch(() => cached);
+    const isImage = /\.(png|svg|ico|webp)$/i.test(url.pathname);
+    if (isImage) {
+      event.respondWith(
+        caches.match(request).then((cached) => cached || fetch(request))
+      );
+      return;
+    }
 
-        return cached || networkFetch;
-      })
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
     );
   }
 });
