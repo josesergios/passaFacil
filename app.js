@@ -30,8 +30,8 @@
  *         && code6Digits.matches('^[0-9]{6}$')
  *         && request.resource.data.ownerUid == request.auth.uid
  *         && request.resource.data.content is string
- *         && request.resource.data.content.utf8().size() > 0
- *         && request.resource.data.content.utf8().size() < 51200
+ *         && request.resource.data.content.toUtf8().size() > 0
+ *         && request.resource.data.content.toUtf8().size() < 51200
  *         && request.resource.data.type in ['LINK', 'TEXTO', 'NOTA']
  *         && request.resource.data.burnAfterReading is bool
  *         && request.resource.data.expiresAt is timestamp

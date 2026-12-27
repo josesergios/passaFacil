@@ -10,7 +10,7 @@ service cloud.firestore {
     }
 
     function isValidContent(val) {
-      return val is string && val.utf8().size() > 0 && val.utf8().size() < 51200;
+      return val is string && val.toUtf8().size() > 0 && val.toUtf8().size() < 51200;
     }
 
     function isValidType(val) {

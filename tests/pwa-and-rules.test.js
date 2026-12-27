@@ -42,6 +42,8 @@ test('firestore.rules mantém todas as garantias de segurança da auditoria (not
   assert.ok(rules.includes('allow list: if false;'), 'Deve bloquear listagem em /drops');
   assert.ok(rules.includes('keys().hasOnly('), 'Deve restringir schema com keys().hasOnly');
   assert.ok(rules.includes('51200'), 'Deve limitar conteúdo a 50 KB');
+  assert.ok(rules.includes('.toUtf8().size()'), 'Deve usar o método válido toUtf8().size() do Firestore Rules');
+  assert.equal(rules.includes('.utf8()'), false, 'Não deve usar o método inexistente .utf8()');
   assert.ok(rules.includes('createdAt == request.time'), 'Deve validar createdAt == request.time');
   assert.ok(rules.includes("duration.value(25, 'h')"), 'Deve limitar validade máxima do expiresAt');
   assert.ok(rules.includes('resource != null'), 'Deve proteger dereferência de resource.data');
