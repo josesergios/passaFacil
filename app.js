@@ -257,15 +257,38 @@ async function copyToClipboard(text, successMsg = 'Copiado para a área de trans
 function showToast(message, variant = 'default') {
   const toast = document.createElement('div');
   toast.className = `toast ${variant !== 'default' ? `toast-${variant}` : ''}`;
-  toast.textContent = message;
-  els.toastContainer.appendChild(toast);
 
-  setTimeout(() => {
+  const text = document.createElement('span');
+  text.className = 'toast-message';
+  text.textContent = message;
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'toast-close';
+  closeBtn.setAttribute('aria-label', 'Fechar notificação');
+  closeBtn.textContent = '×';
+
+  let closed = false;
+  const dismiss = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(autoTimer);
     toast.style.opacity = '0';
     toast.style.transform = 'translateY(8px)';
     toast.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
     setTimeout(() => toast.remove(), 220);
-  }, 2800);
+  };
+
+  closeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    dismiss();
+  });
+  toast.addEventListener('click', dismiss);
+
+  toast.append(text, closeBtn);
+  els.toastContainer.appendChild(toast);
+
+  const autoTimer = setTimeout(dismiss, 3200);
 }
 
 // ============================================================================
