@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MAX_BYTES,
-  P2P_CHUNK_SIZE,
+  MAX_FILE_BYTES,
+  FILE_CHUNK_BYTES,
+  uint8ToBase64,
+  base64ToUint8,
   getByteSize,
   formatByteCounter,
   formatFileSize,
@@ -108,8 +111,9 @@ test('getInitials e mapAuthError tratam entradas válidas e fallback', () => {
   assert.equal(mapAuthError(''), 'Não foi possível autenticar. Tente novamente.');
 });
 
-test('formatFileSize, getFileEmoji e P2P_CHUNK_SIZE tratam arquivos P2P corretamente', () => {
-  assert.equal(P2P_CHUNK_SIZE, 65536);
+test('formatFileSize, getFileEmoji, constantes de chunks e conversão Base64 funcionam corretamente', () => {
+  assert.equal(MAX_FILE_BYTES, 15 * 1024 * 1024);
+  assert.equal(FILE_CHUNK_BYTES, 512 * 1024);
   assert.equal(formatFileSize(500), '500 B');
   assert.equal(formatFileSize(2048), '2.0 KB');
   assert.equal(formatFileSize(5 * 1024 * 1024), '5.0 MB');
@@ -118,4 +122,9 @@ test('formatFileSize, getFileEmoji e P2P_CHUNK_SIZE tratam arquivos P2P corretam
   assert.equal(getFileEmoji('image/png', 'foto.png'), '🖼️');
   assert.equal(getFileEmoji('application/zip', 'pacote.zip'), '🗜️');
   assert.equal(getFileEmoji('application/octet-stream', 'dados.bin'), '📎');
+
+  const sample = new Uint8Array([0, 1, 2, 127, 128, 254, 255, 42, 99]);
+  const b64 = uint8ToBase64(sample);
+  assert.equal(typeof b64, 'string');
+  assert.deepEqual(base64ToUint8(b64), sample);
 });

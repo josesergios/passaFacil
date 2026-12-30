@@ -76,7 +76,6 @@ import {
   doc,
   addDoc,
   setDoc,
-  updateDoc,
   getDoc,
   deleteDoc,
   query,
@@ -88,6 +87,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/11.3.1/firebase-firestore.js';
 import {
   MAX_BYTES,
+  MAX_FILE_BYTES,
   getByteSize,
   formatByteCounter,
   formatFileSize,
@@ -103,7 +103,11 @@ import {
   getInitials,
   mapAuthError,
 } from './utils.js';
-import { createP2pSender, createP2pReceiver } from './p2p.js';
+import {
+  uploadFileInChunks,
+  downloadFileFromChunks,
+  deleteFileChunks,
+} from './chunks.js';
 
 // ============================================================================
 // CONFIGURAÇÃO DO FIREBASE
@@ -139,11 +143,6 @@ if (!IS_DEMO_MODE) {
 // ============================================================================
 // ESTADO DA APLICAÇÃO
 // ============================================================================
-const DEVICE_ID =
-  typeof crypto !== 'undefined' && crypto.randomUUID
-    ? crypto.randomUUID()
-    : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
 const state = {
   mode: 'personal', // 'personal' | 'safedrop'
   dropSubMode: 'text', // 'text' | 'file'
@@ -156,11 +155,8 @@ const state = {
   unsubscribeItems: null,
   personalP2pDocs: [],
   unsubscribePersonalP2p: null,
-  personalP2pSenders: new Map(),
-  personalP2pReceivers: new Map(),
-  activeDrop: null, // { code, content, type, expiresAtMs, burnAfterReading, isP2p, fileName, fileSize }
-  p2pSender: null, // { session, unsubscribe, code }
-  p2pReceiver: null, // { session, blobUrl, fileName }
+  activeDrop: null, // { code, content, type, expiresAtMs, burnAfterReading, isP2p, fileName, fileSize, chunkCount }
+  p2pReceiver: null, // { blobUrl, fileName }
   countdownTimer: null,
   relativeTimeTimer: null,
   deferredInstallPrompt: null,
@@ -626,15 +622,10 @@ async function deletePersonalItem(itemId) {
 }
 
 // ============================================================================
-// MODO PESSOAL P2P — /users/{uid}/p2p/{sessionId} (1 clique entre seus aparelhos)
+// MODO PESSOAL ARQUIVOS — /users/{uid}/files/{fileId} (até 15 MB em blocos)
 // ============================================================================
 function cleanupAllPersonalP2p() {
-  for (const entry of state.personalP2pSenders.values()) {
-    try { entry.session?.close(); } catch {}
-  }
-  state.personalP2pSenders.clear();
   for (const entry of state.personalP2pReceivers.values()) {
-    try { entry.session?.close(); } catch {}
     if (entry.blobUrl) {
       try { URL.revokeObjectURL(entry.blobUrl); } catch {}
     }
@@ -643,6 +634,12 @@ function cleanupAllPersonalP2p() {
 }
 
 function setSelectedPersonalFile(file) {
+  if (file && file.size > MAX_FILE_BYTES) {
+    showToast('Arquivo excede o limite de 15 MB.', 'error');
+    els.personalFileInput.value = '';
+    return;
+  }
+
   state.selectedPersonalFile = file || null;
   const hasFile = Boolean(file);
 
@@ -650,13 +647,13 @@ function setSelectedPersonalFile(file) {
   els.personalFileGroup.classList.toggle('hidden', !hasFile);
   els.personalTypePills.classList.toggle('hidden', hasFile);
   els.pasteClipboardBtn.classList.toggle('hidden', hasFile);
-  els.personalSendLabel.textContent = hasFile ? 'Enviar Arquivo (P2P)' : 'Enviar';
+  els.personalSendLabel.textContent = hasFile ? 'Enviar Arquivo' : 'Enviar';
 
   if (file) {
     els.personalFileIcon.textContent = getFileEmoji(file.type, file.name);
     els.personalFileName.textContent = file.name;
-    els.personalFileMeta.textContent = `${formatFileSize(file.size)} • Original sem compressão (P2P)`;
-    els.personalByteCounter.textContent = 'P2P • Original';
+    els.personalFileMeta.textContent = `${formatFileSize(file.size)} • Original sem compressão`;
+    els.personalByteCounter.textContent = `${formatFileSize(file.size)} / 15 MB`;
     els.personalByteCounter.classList.remove('over-limit');
   } else {
     els.personalFileInput.value = '';
@@ -667,8 +664,8 @@ function setSelectedPersonalFile(file) {
 function subscribePersonalP2p(uid) {
   if (IS_DEMO_MODE) return;
 
-  const p2pCol = collection(db, 'users', uid, 'p2p');
-  const q = query(p2pCol, orderBy('createdAt', 'desc'), limit(10));
+  const filesCol = collection(db, 'users', uid, 'files');
+  const q = query(filesCol, orderBy('createdAt', 'desc'), limit(15));
 
   state.unsubscribePersonalP2p = onSnapshot(
     q,
@@ -681,205 +678,161 @@ function subscribePersonalP2p(uid) {
         const expiresAtMs = data.expiresAt?.toMillis ? data.expiresAt.toMillis() : 0;
         if (expiresAtMs && now >= expiresAtMs) continue;
 
-        const item = {
+        activeDocs.push({
           id: docSnap.id,
-          offerSdp: data.offerSdp,
-          answerSdp: data.answerSdp || null,
           fileName: data.fileName || 'arquivo',
           fileSize: data.fileSize || 0,
           fileType: data.fileType || 'application/octet-stream',
-          senderDeviceId: data.senderDeviceId || '',
+          chunkCount: data.chunkCount || 1,
           createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : now,
           expiresAtMs,
-        };
-        activeDocs.push(item);
-
-        // Se este dispositivo é o remetente e o outro dispositivo respondeu com answerSdp
-        if (item.senderDeviceId === DEVICE_ID && item.answerSdp) {
-          const sender = state.personalP2pSenders.get(item.id);
-          if (sender && !sender.answerAccepted) {
-            sender.answerAccepted = true;
-            sender.statusText = 'Conectando ao seu outro dispositivo...';
-            sender.session.acceptAnswer(item.answerSdp).catch((err) => {
-              console.error('Erro ao aceitar answerSdp pessoal:', err);
-              sender.statusText = 'Falha ao conectar via P2P.';
-              renderPersonalP2pList();
-            });
-          }
-        }
+        });
       }
 
       state.personalP2pDocs = activeDocs;
       renderPersonalP2pList();
     },
     (err) => {
-      console.error('Erro no onSnapshot de /users/{uid}/p2p:', err);
+      console.error('Erro no onSnapshot de /users/{uid}/files:', err);
     }
   );
 }
 
 async function sendPersonalP2pFile(file) {
   if (!state.user || !file) return;
+  if (file.size > MAX_FILE_BYTES) {
+    showToast('Arquivo excede o limite de 15 MB.', 'error');
+    return;
+  }
   if (IS_DEMO_MODE) {
-    showToast('Envio P2P real requer conexão com o Firebase.', 'error');
+    showToast('Envio de arquivos requer conexão com o Firebase.', 'error');
     return;
   }
 
-  const sessionId = `p2p-${Date.now()}-${generateSixDigitCode()}`;
-  const expiresAtMs = Date.now() + 10 * 60 * 1000;
-  const docRef = doc(db, 'users', state.user.uid, 'p2p', sessionId);
+  const fileId = `file-${Date.now()}-${generateSixDigitCode()}`;
+  const expiresAtMs = Date.now() + 24 * 60 * 60 * 1000; // 24h
+  const uid = state.user.uid;
+  const fileDocRef = doc(db, 'users', uid, 'files', fileId);
 
   els.personalSendBtn.disabled = true;
-  els.personalSendLabel.textContent = 'Preparando P2P...';
+  els.personalSendLabel.textContent = 'Enviando 0%...';
 
   try {
-    const senderState = {
-      session: null,
-      answerAccepted: false,
-      progressPct: 0,
-      sending: false,
-      statusText: 'Aguardando você clicar em Receber no outro aparelho...',
-    };
+    const { chunkCount } = await uploadFileInChunks(
+      file,
+      (idx, data) =>
+        setDoc(doc(db, 'users', uid, 'files', fileId, 'chunks', String(idx)), {
+          index: idx,
+          data,
+        }),
+      ({ percent }) => {
+        els.personalSendLabel.textContent = `Enviando ${percent}%...`;
+      }
+    );
 
-    const session = await createP2pSender(file, {
-      onOpen: () => {
-        senderState.sending = true;
-        senderState.statusText = 'Conectado! Enviando sem compressão...';
-        renderPersonalP2pList();
-      },
-      onProgress: ({ percent, bytesPerSec }) => {
-        senderState.sending = true;
-        senderState.progressPct = percent;
-        senderState.statusText = `Enviando (${formatFileSize(bytesPerSec)}/s)...`;
-        renderPersonalP2pList();
-      },
-      onComplete: async () => {
-        senderState.progressPct = 100;
-        senderState.statusText = 'Enviado na qualidade original!';
-        renderPersonalP2pList();
-        showToast('Arquivo entregue ao seu outro dispositivo!', 'success');
-        try {
-          await deleteDoc(docRef);
-        } catch {}
-        state.personalP2pSenders.delete(sessionId);
-      },
-      onError: (err) => {
-        console.error('Erro P2P pessoal remetente:', err);
-        senderState.statusText = err.message || 'Conexão P2P encerrada.';
-        renderPersonalP2pList();
-        showToast(err.message || 'Falha no envio P2P.', 'error');
-      },
-    });
-
-    senderState.session = session;
-    state.personalP2pSenders.set(sessionId, senderState);
-
-    await setDoc(docRef, {
-      offerSdp: session.offerSdp,
+    await setDoc(fileDocRef, {
       fileName: file.name.slice(0, 240),
       fileSize: file.size,
       fileType: (file.type || 'application/octet-stream').slice(0, 120),
-      senderDeviceId: DEVICE_ID,
+      chunkCount,
       createdAt: serverTimestamp(),
       expiresAt: Timestamp.fromMillis(expiresAtMs),
     });
 
     setSelectedPersonalFile(null);
-    showToast('Arquivo pronto! Abra no seu outro aparelho e clique em Receber.', 'success');
+    showToast('Arquivo enviado! Já está disponível em todos os seus aparelhos.', 'success');
   } catch (err) {
-    console.error('Erro ao iniciar P2P pessoal:', err);
-    state.personalP2pSenders.delete(sessionId);
-    showToast('Erro ao preparar envio P2P.', 'error');
+    console.error('Erro ao enviar arquivo em blocos:', err);
+    showToast(err.message || 'Erro ao enviar arquivo.', 'error');
   } finally {
     els.personalSendBtn.disabled = false;
     els.personalSendLabel.textContent = state.selectedPersonalFile
-      ? 'Enviar Arquivo (P2P)'
+      ? 'Enviar Arquivo'
       : 'Enviar';
   }
 }
 
-async function receivePersonalP2pFile(p2pDoc) {
-  if (!state.user || !p2pDoc) return;
+async function receivePersonalP2pFile(fileDoc) {
+  if (!state.user || !fileDoc) return;
 
-  const existing = state.personalP2pReceivers.get(p2pDoc.id);
+  const existing = state.personalP2pReceivers.get(fileDoc.id);
   if (existing?.blobUrl) {
     triggerBlobDownload(existing.blobUrl, existing.fileName);
     return;
   }
 
   const rxState = {
-    session: null,
     blobUrl: null,
-    fileName: p2pDoc.fileName,
+    fileName: fileDoc.fileName,
     progressPct: 0,
     receiving: true,
     done: false,
-    statusText: 'Conectando ao seu outro aparelho...',
+    statusText: 'Baixando blocos...',
   };
-  state.personalP2pReceivers.set(p2pDoc.id, rxState);
+  state.personalP2pReceivers.set(fileDoc.id, rxState);
   renderPersonalP2pList();
 
-  try {
-    const docRef = doc(db, 'users', state.user.uid, 'p2p', p2pDoc.id);
-    const session = await createP2pReceiver(p2pDoc.offerSdp, p2pDoc, {
-      onProgress: ({ percent, bytesPerSec }) => {
-        rxState.progressPct = percent;
-        rxState.statusText = `Recebendo direto (${formatFileSize(bytesPerSec)}/s)...`;
-        renderPersonalP2pList();
-      },
-      onComplete: (blob) => {
-        rxState.blobUrl = URL.createObjectURL(blob);
-        rxState.progressPct = 100;
-        rxState.receiving = false;
-        rxState.done = true;
-        rxState.statusText = 'Recebido na qualidade 100% original!';
-        renderPersonalP2pList();
-        triggerBlobDownload(rxState.blobUrl, rxState.fileName);
-        showToast(`Arquivo "${rxState.fileName}" baixado!`, 'success');
-      },
-      onError: (err) => {
-        console.error('Erro P2P pessoal receptor:', err);
-        rxState.receiving = false;
-        rxState.statusText = err.message || 'Falha na conexão P2P.';
-        renderPersonalP2pList();
-        showToast(err.message || 'Não foi possível receber via P2P.', 'error');
-      },
-    });
+  const uid = state.user.uid;
 
-    rxState.session = session;
-    await updateDoc(docRef, { answerSdp: session.answerSdp });
-    rxState.statusText = 'Aguardando início da transferência...';
-    renderPersonalP2pList();
-  } catch (err) {
-    console.error('Erro ao conectar P2P pessoal:', err);
+  try {
+    const blob = await downloadFileFromChunks(
+      fileDoc.chunkCount,
+      fileDoc.fileType,
+      async (idx) => {
+        const snap = await getDoc(
+          doc(db, 'users', uid, 'files', fileDoc.id, 'chunks', String(idx))
+        );
+        return snap.exists() ? snap.data().data : null;
+      },
+      ({ percent }) => {
+        rxState.progressPct = percent;
+        rxState.statusText = `Baixando na qualidade original (${percent}%)...`;
+        renderPersonalP2pList();
+      }
+    );
+
+    rxState.blobUrl = URL.createObjectURL(blob);
+    rxState.progressPct = 100;
     rxState.receiving = false;
-    rxState.statusText = 'Não foi possível conectar via P2P.';
+    rxState.done = true;
+    rxState.statusText = 'Baixado na qualidade 100% original!';
     renderPersonalP2pList();
-    showToast('Erro ao receber arquivo P2P.', 'error');
+
+    triggerBlobDownload(rxState.blobUrl, rxState.fileName);
+    showToast(`Arquivo "${rxState.fileName}" baixado e removido da nuvem!`, 'success');
+
+    // Apaga todos os blocos e metadados do servidor automaticamente após o download
+    await deleteFileChunks(fileDoc.chunkCount, (idx) =>
+      deleteDoc(doc(db, 'users', uid, 'files', fileDoc.id, 'chunks', String(idx)))
+    );
+    await deleteDoc(doc(db, 'users', uid, 'files', fileDoc.id)).catch(() => {});
+  } catch (err) {
+    console.error('Erro ao baixar arquivo em blocos:', err);
+    rxState.receiving = false;
+    rxState.statusText = err.message || 'Erro ao baixar arquivo.';
+    renderPersonalP2pList();
+    showToast(err.message || 'Não foi possível baixar o arquivo.', 'error');
   }
 }
 
-async function cancelPersonalP2p(sessionId) {
-  const sender = state.personalP2pSenders.get(sessionId);
-  if (sender) {
-    try { sender.session?.close(); } catch {}
-    state.personalP2pSenders.delete(sessionId);
-  }
-  const rx = state.personalP2pReceivers.get(sessionId);
-  if (rx) {
-    try { rx.session?.close(); } catch {}
-    if (rx.blobUrl) {
-      try { URL.revokeObjectURL(rx.blobUrl); } catch {}
-    }
-    state.personalP2pReceivers.delete(sessionId);
+async function cancelPersonalP2p(fileDoc) {
+  const fileId = typeof fileDoc === 'string' ? fileDoc : fileDoc.id;
+  const chunkCount = typeof fileDoc === 'string' ? 32 : fileDoc.chunkCount || 0;
+
+  const rx = state.personalP2pReceivers.get(fileId);
+  if (rx?.blobUrl) {
+    try { URL.revokeObjectURL(rx.blobUrl); } catch {}
+    state.personalP2pReceivers.delete(fileId);
   }
 
   if (state.user && !IS_DEMO_MODE) {
-    try {
-      await deleteDoc(doc(db, 'users', state.user.uid, 'p2p', sessionId));
-    } catch {}
+    const uid = state.user.uid;
+    await deleteFileChunks(chunkCount, (idx) =>
+      deleteDoc(doc(db, 'users', uid, 'files', fileId, 'chunks', String(idx)))
+    );
+    await deleteDoc(doc(db, 'users', uid, 'files', fileId)).catch(() => {});
   }
-  showToast('Transferência P2P removida.');
+  showToast('Arquivo removido.');
 }
 
 function triggerBlobDownload(blobUrl, fileName) {
@@ -900,10 +853,8 @@ function renderPersonalP2pList() {
 
   const fragment = document.createDocumentFragment();
 
-  for (const p2pDoc of docs) {
-    const isMine = p2pDoc.senderDeviceId === DEVICE_ID;
-    const sender = state.personalP2pSenders.get(p2pDoc.id);
-    const receiver = state.personalP2pReceivers.get(p2pDoc.id);
+  for (const fileDoc of docs) {
+    const receiver = state.personalP2pReceivers.get(fileDoc.id);
 
     const card = document.createElement('article');
     card.className = 'item-card personal-p2p-card';
@@ -913,39 +864,35 @@ function renderPersonalP2pList() {
 
     const badge = document.createElement('span');
     badge.className = 'tag tag-accent';
-    badge.textContent = isMine ? 'ARQUIVO P2P • ENVIANDO' : 'ARQUIVO P2P • DISPONÍVEL';
+    badge.textContent = 'ARQUIVO TEMPORÁRIO';
 
-    const quality = document.createElement('span');
-    quality.className = 'p2p-quality-badge';
-    quality.textContent = '100% original';
+    const time = document.createElement('span');
+    time.className = 'item-time';
+    time.dataset.ts = String(fileDoc.createdAtMs || Date.now());
+    time.textContent = formatRelativeTime(fileDoc.createdAtMs);
 
-    meta.append(badge, quality);
+    meta.append(badge, time);
 
     const preview = document.createElement('div');
     preview.className = 'file-preview-card';
     const icon = document.createElement('span');
     icon.className = 'file-preview-icon';
-    icon.textContent = getFileEmoji(p2pDoc.fileType, p2pDoc.fileName);
+    icon.textContent = getFileEmoji(fileDoc.fileType, fileDoc.fileName);
 
     const info = document.createElement('div');
     info.className = 'file-preview-info';
     const nameEl = document.createElement('strong');
     nameEl.className = 'file-preview-name';
-    nameEl.textContent = p2pDoc.fileName;
+    nameEl.textContent = fileDoc.fileName;
     const subEl = document.createElement('span');
     subEl.className = 'file-preview-meta';
-    subEl.textContent = `${formatFileSize(p2pDoc.fileSize)} • Sem compressão`;
+    subEl.textContent = `${formatFileSize(fileDoc.fileSize)} • Sem compressão • Apaga ao baixar`;
     info.append(nameEl, subEl);
     preview.append(icon, info);
 
     card.append(meta, preview);
 
-    // Barra de progresso se estiver transferindo
-    const progressPct = isMine ? sender?.progressPct : receiver?.progressPct;
-    const statusText = isMine ? sender?.statusText : receiver?.statusText;
-    const showProgress = Boolean((isMine && sender?.sending) || (!isMine && receiver));
-
-    if (showProgress) {
+    if (receiver) {
       const wrap = document.createElement('div');
       wrap.className = 'p2p-progress-wrap';
       wrap.style.marginTop = '2px';
@@ -954,17 +901,17 @@ function renderPersonalP2pList() {
       hdr.className = 'p2p-progress-header';
       const lbl = document.createElement('span');
       lbl.className = 'p2p-progress-label';
-      lbl.textContent = statusText || 'Transferindo...';
+      lbl.textContent = receiver.statusText || 'Baixando...';
       const pct = document.createElement('span');
       pct.className = 'mono p2p-progress-pct';
-      pct.textContent = `${progressPct || 0}%`;
+      pct.textContent = `${receiver.progressPct || 0}%`;
       hdr.append(lbl, pct);
 
       const track = document.createElement('div');
       track.className = 'p2p-progress-track';
       const bar = document.createElement('div');
       bar.className = 'p2p-progress-bar';
-      bar.style.width = `${progressPct || 0}%`;
+      bar.style.width = `${receiver.progressPct || 0}%`;
       track.appendChild(bar);
 
       wrap.append(hdr, track);
@@ -974,44 +921,27 @@ function renderPersonalP2pList() {
     const actions = document.createElement('div');
     actions.className = 'item-actions';
 
-    if (isMine) {
-      const hint = document.createElement('span');
-      hint.className = 'muted-text';
-      hint.style.fontSize = '0.75rem';
-      hint.textContent = sender?.statusText || 'Abra no seu outro aparelho e clique em Receber';
+    const rxBtn = document.createElement('button');
+    rxBtn.type = 'button';
+    rxBtn.className = 'btn btn-primary btn-sm';
+    rxBtn.style.flex = '1';
+    rxBtn.disabled = Boolean(receiver?.receiving);
+    rxBtn.textContent = receiver?.done
+      ? '✓ Salvo (Baixar novamente)'
+      : receiver?.receiving
+        ? 'Baixando...'
+        : '⬇ Baixar Arquivo (100% original)';
+    rxBtn.addEventListener('click', () => receivePersonalP2pFile(fileDoc));
 
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'item-action-btn';
-      cancelBtn.style.marginLeft = 'auto';
-      cancelBtn.textContent = 'Cancelar';
-      cancelBtn.addEventListener('click', () => cancelPersonalP2p(p2pDoc.id));
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'item-action-btn delete-btn';
+    delBtn.title = 'Excluir arquivo';
+    delBtn.setAttribute('aria-label', 'Excluir arquivo');
+    delBtn.textContent = '×';
+    delBtn.addEventListener('click', () => cancelPersonalP2p(fileDoc));
 
-      actions.append(hint, cancelBtn);
-    } else {
-      const rxBtn = document.createElement('button');
-      rxBtn.type = 'button';
-      rxBtn.className = 'btn btn-primary btn-sm';
-      rxBtn.style.flex = '1';
-      rxBtn.disabled = Boolean(receiver?.receiving);
-      rxBtn.textContent = receiver?.done
-        ? '✓ Salvo (Baixar novamente)'
-        : receiver?.receiving
-          ? 'Recebendo...'
-          : '⬇ Receber e Baixar Agora';
-      rxBtn.addEventListener('click', () => receivePersonalP2pFile(p2pDoc));
-
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'item-action-btn delete-btn';
-      delBtn.title = 'Descartar';
-      delBtn.setAttribute('aria-label', 'Descartar transferência');
-      delBtn.textContent = '×';
-      delBtn.addEventListener('click', () => cancelPersonalP2p(p2pDoc.id));
-
-      actions.append(rxBtn, delBtn);
-    }
-
+    actions.append(rxBtn, delBtn);
     card.appendChild(actions);
     fragment.appendChild(card);
   }
@@ -1020,18 +950,14 @@ function renderPersonalP2pList() {
 }
 
 // ============================================================================
-// ENTREGA SEGURA — /drops/{code6Digits} e /p2p/{code6Digits}
+// ENTREGA SEGURA — /drops/{code6Digits} e /fileDrops/{code6Digits}
 // ============================================================================
 function cleanupP2pSender() {
-  if (!state.p2pSender) return;
-  try { state.p2pSender.unsubscribe?.(); } catch {}
-  try { state.p2pSender.session?.close(); } catch {}
-  state.p2pSender = null;
+  // Mantido por compatibilidade; transferência agora usa chunks no Firestore.
 }
 
 function cleanupP2pReceiver() {
   if (!state.p2pReceiver) return;
-  try { state.p2pReceiver.session?.close(); } catch {}
   if (state.p2pReceiver.blobUrl) {
     try { URL.revokeObjectURL(state.p2pReceiver.blobUrl); } catch {}
   }
@@ -1095,109 +1021,77 @@ async function createSafeDrop(content, ttlMinutes, burnAfterReading) {
 async function createP2pTransfer(file) {
   if (!state.user) {
     openModal('authModal');
-    showToast('Faça login para enviar arquivos via P2P.', 'accent');
+    showToast('Faça login para enviar arquivos.', 'accent');
     return;
   }
   if (!file) return;
-
+  if (file.size > MAX_FILE_BYTES) {
+    showToast('Arquivo excede o limite de 15 MB.', 'error');
+    return;
+  }
   if (IS_DEMO_MODE) {
-    showToast('Envio P2P real requer conexão com o Firebase.', 'error');
+    showToast('Envio de arquivos requer conexão com o Firebase.', 'error');
     return;
   }
 
-  cleanupP2pSender();
   const code = generateSixDigitCode();
-  const expiresAtMs = Date.now() + 10 * 60 * 1000; // 10 min para conectar
+  const expiresAtMs = Date.now() + state.selectedTtlMinutes * 60 * 1000;
+  const burnAfterReading = Boolean(els.burnAfterReadingToggle.checked);
+  const fileDropRef = doc(db, 'fileDrops', code);
 
   els.createDropSubmitBtn.disabled = true;
-  els.createDropSubmitLabel.textContent = 'Preparando conexão P2P...';
+  els.createDropSubmitLabel.textContent = 'Enviando arquivo 0%...';
 
   try {
-    const p2pRef = doc(db, 'p2p', code);
+    const { chunkCount } = await uploadFileInChunks(
+      file,
+      (idx, data) =>
+        setDoc(doc(db, 'fileDrops', code, 'chunks', String(idx)), {
+          index: idx,
+          data,
+          ownerUid: state.user.uid,
+        }),
+      ({ percent }) => {
+        els.createDropSubmitLabel.textContent = `Enviando arquivo ${percent}%...`;
+      }
+    );
 
-    const session = await createP2pSender(file, {
-      onOpen: () => {
-        els.activeDropStatusLabel.textContent = 'Conectado via WebRTC';
-        els.activeDropProgressWrap.classList.remove('hidden');
-        els.activeDropProgressLabel.textContent = 'Enviando na qualidade original...';
-      },
-      onProgress: ({ percent, bytesPerSec }) => {
-        els.activeDropProgressWrap.classList.remove('hidden');
-        els.activeDropProgressBar.style.width = `${percent}%`;
-        els.activeDropProgressPct.textContent = `${percent}%`;
-        els.activeDropProgressLabel.textContent = `Enviando sem compressão (${formatFileSize(bytesPerSec)}/s)...`;
-      },
-      onComplete: async () => {
-        els.activeDropStatusLabel.textContent = 'Transferência concluída!';
-        els.activeDropProgressBar.style.width = '100%';
-        els.activeDropProgressPct.textContent = '100%';
-        els.activeDropProgressLabel.textContent = 'Arquivo entregue • Sinalização removida';
-        showToast('Arquivo enviado na qualidade original!', 'success');
-        try {
-          await deleteDoc(p2pRef);
-        } catch {}
-      },
-      onError: (err) => {
-        console.error('Erro P2P remetente:', err);
-        els.activeDropStatusLabel.textContent = 'Conexão P2P encerrada';
-        showToast(err.message || 'Falha na transferência P2P.', 'error');
-      },
-    });
-
-    await setDoc(p2pRef, {
-      offerSdp: session.offerSdp,
+    await setDoc(fileDropRef, {
       fileName: file.name.slice(0, 240),
       fileSize: file.size,
       fileType: (file.type || 'application/octet-stream').slice(0, 120),
+      chunkCount,
+      burnAfterReading,
       ownerUid: state.user.uid,
       createdAt: serverTimestamp(),
       expiresAt: Timestamp.fromMillis(expiresAtMs),
     });
 
-    const unsubscribe = onSnapshot(p2pRef, (snap) => {
-      if (!snap.exists()) return;
-      const data = snap.data();
-      if (data.answerSdp) {
-        els.activeDropStatusLabel.textContent = 'Dispositivo conectado...';
-        session.acceptAnswer(data.answerSdp).catch((err) => {
-          console.error('Erro ao aceitar answerSdp:', err);
-          showToast('Não foi possível concluir a conexão P2P.', 'error');
-        });
-      }
-    });
-
-    state.p2pSender = { session, unsubscribe, code };
-
     setActiveDrop({
       code,
-      type: 'ARQUIVO P2P',
+      type: 'ARQUIVO',
       expiresAtMs,
-      burnAfterReading: false,
+      burnAfterReading,
       isP2p: true,
+      chunkCount,
       fileName: file.name,
       fileSize: file.size,
     });
     setSelectedP2pFile(null);
-    showToast(`Código P2P ${formatCodeDisplay(code)} pronto!`, 'success');
+    showToast(`Código ${formatCodeDisplay(code)} pronto para download!`, 'success');
   } catch (err) {
-    console.error('Erro ao iniciar P2P:', err);
-    cleanupP2pSender();
-    showToast('Erro ao gerar código P2P. Tente novamente.', 'error');
+    console.error('Erro ao enviar arquivo seguro:', err);
+    showToast(err.message || 'Erro ao enviar arquivo. Tente novamente.', 'error');
   } finally {
     els.createDropSubmitBtn.disabled = !state.user;
     els.createDropSubmitLabel.textContent = state.selectedP2pFile
-      ? 'Gerar Código P2P (6 dígitos)'
+      ? 'Enviar Arquivo Seguro'
       : 'Gerar Código Seguro';
   }
 }
 
-async function receiveP2pFile(cleanCode, p2pRef, data) {
+async function receiveP2pFile(cleanCode, fileDropRef, data) {
   cleanupP2pReceiver();
-
-  if (data.answerSdp) {
-    showToast('Este código P2P já foi conectado por outro dispositivo.', 'error');
-    return;
-  }
 
   // Oculta formulário de código e exibe cartão do arquivo
   els.receiveCodeForm.classList.add('hidden');
@@ -1207,50 +1101,57 @@ async function receiveP2pFile(cleanCode, p2pRef, data) {
   els.rxFileIcon.textContent = getFileEmoji(data.fileType, data.fileName);
   els.rxFileName.textContent = data.fileName || 'arquivo';
   els.rxFileMeta.textContent = `${formatFileSize(data.fileSize)} • Sem compressão`;
-  els.rxFileStatus.textContent = 'Estabelecendo conexão direta P2P...';
+  els.rxFileStatus.textContent = 'Baixando na qualidade original...';
   els.rxFilePct.textContent = '0%';
   els.rxFileBar.style.width = '0%';
   els.rxDownloadBtn.disabled = true;
-  els.rxDownloadBtn.textContent = 'Recebendo...';
+  els.rxDownloadBtn.textContent = 'Baixando...';
 
   try {
-    const session = await createP2pReceiver(data.offerSdp, data, {
-      onProgress: ({ percent, bytesPerSec }) => {
+    const chunkCount = Number(data.chunkCount) || 1;
+    const blob = await downloadFileFromChunks(
+      chunkCount,
+      data.fileType,
+      async (idx) => {
+        const snap = await getDoc(doc(db, 'fileDrops', cleanCode, 'chunks', String(idx)));
+        return snap.exists() ? snap.data().data : null;
+      },
+      ({ percent }) => {
         els.rxFileBar.style.width = `${percent}%`;
         els.rxFilePct.textContent = `${percent}%`;
-        els.rxFileStatus.textContent = `Recebendo direto (${formatFileSize(bytesPerSec)}/s)...`;
-      },
-      onComplete: (blob) => {
-        const blobUrl = URL.createObjectURL(blob);
-        if (state.p2pReceiver) {
-          state.p2pReceiver.blobUrl = blobUrl;
-        }
-        els.rxFileBar.style.width = '100%';
-        els.rxFilePct.textContent = '100%';
-        els.rxFileStatus.textContent = 'Pronto para salvar na qualidade original!';
-        els.rxDownloadBtn.disabled = false;
-        els.rxDownloadBtn.textContent = `⬇ Baixar ${data.fileName || 'Arquivo'}`;
-        showToast('Arquivo recebido na qualidade original!', 'success');
-      },
-      onError: (err) => {
-        console.error('Erro P2P receptor:', err);
-        els.rxFileStatus.textContent = err.message || 'Falha na conexão direta P2P.';
-        showToast(err.message || 'Não foi possível conectar via P2P.', 'error');
-      },
-    });
+        els.rxFileStatus.textContent = `Baixando na qualidade original (${percent}%)...`;
+      }
+    );
 
+    const blobUrl = URL.createObjectURL(blob);
     state.p2pReceiver = {
-      session,
-      blobUrl: null,
+      blobUrl,
       fileName: data.fileName || 'arquivo',
     };
 
-    await updateDoc(p2pRef, { answerSdp: session.answerSdp });
-    els.rxFileStatus.textContent = 'Conectando ao remetente...';
+    els.rxFileBar.style.width = '100%';
+    els.rxFilePct.textContent = '100%';
+    els.rxFileStatus.textContent = 'Pronto na qualidade 100% original!';
+    els.rxDownloadBtn.disabled = false;
+    els.rxDownloadBtn.textContent = `⬇ Baixar ${data.fileName || 'Arquivo'}`;
+
+    triggerBlobDownload(blobUrl, state.p2pReceiver.fileName);
+    showToast('Arquivo baixado na qualidade original!', 'success');
+
+    // Se Autodestruir ao abrir estiver ativo, apaga todos os blocos primeiro e depois o doc pai
+    if (data.burnAfterReading) {
+      await deleteFileChunks(chunkCount, (idx) =>
+        deleteDoc(doc(db, 'fileDrops', cleanCode, 'chunks', String(idx)))
+      );
+      await deleteDoc(fileDropRef).catch(() => {});
+      if (state.activeDrop && state.activeDrop.code === cleanCode) {
+        clearActiveDropUI();
+      }
+    }
   } catch (err) {
-    console.error('Erro ao conectar P2P:', err);
-    resetReceiveUI();
-    showToast('Não foi possível conectar à transferência P2P.', 'error');
+    console.error('Erro ao baixar arquivo seguro:', err);
+    els.rxFileStatus.textContent = err.message || 'Erro ao baixar arquivo.';
+    showToast(err.message || 'Não foi possível baixar o arquivo.', 'error');
   }
 }
 
@@ -1323,29 +1224,29 @@ async function receiveSafeDrop(rawCode) {
           }
         }
       } else {
-        // 2. Se não houver texto, tenta sinalização de arquivo P2P em /p2p/{code}
-        const p2pRef = doc(db, 'p2p', cleanCode);
-        let p2pSnap = null;
+        // 2. Se não houver texto, busca arquivo temporário em /fileDrops/{code}
+        const fileDropRef = doc(db, 'fileDrops', cleanCode);
+        let fileSnap = null;
         try {
-          const candidateP2p = await getDoc(p2pRef);
-          if (candidateP2p.exists()) p2pSnap = candidateP2p;
-        } catch (p2pErr) {
-          if (p2pErr.code !== 'permission-denied') throw p2pErr;
+          const candidateFile = await getDoc(fileDropRef);
+          if (candidateFile.exists()) fileSnap = candidateFile;
+        } catch (fileErr) {
+          if (fileErr.code !== 'permission-denied') throw fileErr;
         }
 
-        if (!p2pSnap) {
+        if (!fileSnap) {
           showToast('Código não encontrado ou expirado.', 'error');
           return;
         }
 
-        const p2pData = p2pSnap.data();
-        const expiresAtMs = p2pData.expiresAt?.toMillis ? p2pData.expiresAt.toMillis() : 0;
+        const fileData = fileSnap.data();
+        const expiresAtMs = fileData.expiresAt?.toMillis ? fileData.expiresAt.toMillis() : 0;
         if (expiresAtMs && Date.now() >= expiresAtMs) {
-          showToast('Este código P2P já expirou.', 'error');
+          showToast('Este código já expirou.', 'error');
           return;
         }
 
-        await receiveP2pFile(cleanCode, p2pRef, p2pData);
+        await receiveP2pFile(cleanCode, fileDropRef, fileData);
         return;
       }
     }
@@ -1367,11 +1268,7 @@ async function receiveSafeDrop(rawCode) {
 
 async function revokeActiveDrop() {
   if (!state.activeDrop) return;
-  const { code, isP2p } = state.activeDrop;
-
-  if (isP2p) {
-    cleanupP2pSender();
-  }
+  const { code, isP2p, chunkCount } = state.activeDrop;
 
   if (IS_DEMO_MODE) {
     const drops = demoStore.getDrops();
@@ -1383,9 +1280,16 @@ async function revokeActiveDrop() {
   }
 
   try {
-    await deleteDoc(doc(db, isP2p ? 'p2p' : 'drops', code));
+    if (isP2p) {
+      await deleteFileChunks(chunkCount || 0, (idx) =>
+        deleteDoc(doc(db, 'fileDrops', code, 'chunks', String(idx)))
+      );
+      await deleteDoc(doc(db, 'fileDrops', code));
+    } else {
+      await deleteDoc(doc(db, 'drops', code));
+    }
     clearActiveDropUI();
-    showToast(isP2p ? 'Transferência P2P encerrada.' : 'Entrega revogada e destruída.');
+    showToast('Entrega revogada e destruída.');
   } catch (err) {
     console.error('Erro ao revogar entrega:', err);
     clearActiveDropUI();
@@ -1554,20 +1458,26 @@ function renderPersonalItems() {
 }
 
 function setSelectedP2pFile(file) {
+  if (file && file.size > MAX_FILE_BYTES) {
+    showToast('Arquivo muito grande! O limite máximo é 15 MB.', 'danger');
+    els.p2pFileInput.value = '';
+    return;
+  }
+
   state.selectedP2pFile = file || null;
   const hasFile = Boolean(file);
 
   els.dropTextGroup.classList.toggle('hidden', hasFile);
   els.p2pSelectedGroup.classList.toggle('hidden', !hasFile);
   els.createDropSubmitLabel.textContent = hasFile
-    ? 'Gerar Código P2P (6 dígitos)'
+    ? 'Enviar Arquivo Seguro'
     : 'Gerar Código Seguro';
 
   if (file) {
     els.p2pSelectedFileIcon.textContent = getFileEmoji(file.type, file.name);
     els.p2pSelectedFileName.textContent = file.name;
     els.p2pSelectedFileMeta.textContent = `${formatFileSize(file.size)} • Original sem compressão`;
-    els.dropByteCounter.textContent = 'P2P • Original';
+    els.dropByteCounter.textContent = `${formatFileSize(file.size)} / 15 MB`;
     els.dropByteCounter.classList.remove('over-limit');
   } else {
     els.p2pFileInput.value = '';
@@ -1579,10 +1489,8 @@ function setActiveDrop(drop) {
   state.activeDrop = drop;
   const isP2p = Boolean(drop.isP2p);
 
-  els.activeDropStatusLabel.textContent = isP2p ? 'P2P Pronto • Aguardando' : 'Entrega Ativa';
-  els.activeDropCodeLabel.textContent = isP2p
-    ? 'Código de transferência direta'
-    : 'Código de acesso único';
+  els.activeDropStatusLabel.textContent = isP2p ? 'Arquivo Disponível' : 'Entrega Ativa';
+  els.activeDropCodeLabel.textContent = 'Código de acesso único';
   els.activeDropCode.textContent = formatCodeDisplay(drop.code);
   els.activeDropHint.textContent = isP2p
     ? `${drop.fileName} • ${formatFileSize(drop.fileSize)} • Sem compressão`
@@ -1593,10 +1501,8 @@ function setActiveDrop(drop) {
   els.activeDropProgressPct.textContent = '0%';
 
   els.activeDropTypeBadge.textContent = drop.type || 'TEXTO';
-  els.activeDropBurnBadge.classList.toggle('hidden', isP2p || !drop.burnAfterReading);
-  els.revokeActiveDropBtn.textContent = isP2p
-    ? 'Encerrar transferência P2P'
-    : 'Revogar e destruir agora';
+  els.activeDropBurnBadge.classList.toggle('hidden', !drop.burnAfterReading);
+  els.revokeActiveDropBtn.textContent = 'Revogar e destruir agora';
   els.activeDropCard.classList.remove('hidden');
 
   startDropCountdown();

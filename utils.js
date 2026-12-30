@@ -2,8 +2,9 @@
  * PassaFácil — Utilitários puros (compartilhados entre navegador e suíte de testes)
  */
 
-export const MAX_BYTES = 51200; // 50 KB
-export const P2P_CHUNK_SIZE = 65536; // 64 KB por chunk WebRTC
+export const MAX_BYTES = 51200; // 50 KB para textos/links
+export const MAX_FILE_BYTES = 15 * 1024 * 1024; // 15 MB para PDFs e imagens sem compressão
+export const FILE_CHUNK_BYTES = 512 * 1024; // 512 KB binário (~699 KB em Base64 < 1 MiB do Firestore)
 export const VALID_TYPES = ['LINK', 'TEXTO', 'NOTA'];
 
 const textEncoder = new TextEncoder();
@@ -15,6 +16,24 @@ export function getByteSize(str) {
 export function formatByteCounter(bytes) {
   if (bytes < 1024) return `${bytes} B / 50 KB`;
   return `${(bytes / 1024).toFixed(1)} KB / 50 KB`;
+}
+
+export function uint8ToBase64(bytes) {
+  let binary = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + step));
+  }
+  return btoa(binary);
+}
+
+export function base64ToUint8(base64) {
+  const binary = atob(base64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
 }
 
 export function formatFileSize(bytes) {
