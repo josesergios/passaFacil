@@ -24,8 +24,8 @@
 
   <link rel="stylesheet" href="./styles.css" />
 
-  <!-- Biblioteca leve de QR Code via CDN (sem dependências) -->
-  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" crossorigin="anonymous" defer></script>
+  <!-- Biblioteca leve de QR Code embutida localmente (funciona offline e sem risco de CDN) -->
+  <script src="./qrcode.min.js" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -126,6 +126,13 @@
            PAINEL 1: MODO PESSOAL (AUTENTICADO)
            ====================================================== -->
       <section id="panelPersonal" class="mode-panel" role="tabpanel" aria-labelledby="tabPersonal">
+        <!-- Estado de Carregamento Inicial (evita flash antes do Firebase Auth responder) -->
+        <div class="card auth-loading-card" id="personalAuthLoading" aria-busy="true" aria-live="polite">
+          <div class="skeleton-line skeleton-title"></div>
+          <div class="skeleton-line skeleton-body"></div>
+          <div class="skeleton-line skeleton-btn"></div>
+        </div>
+
         <!-- Estado Deslogado -->
         <div class="card auth-gate-card hidden" id="personalAuthGate">
           <div class="auth-gate-icon" aria-hidden="true">
@@ -241,7 +248,7 @@
               </svg>
             </div>
             <p class="empty-title">Nenhum item sincronizado ainda</p>
-            <p class="muted-text">Cole qualquer texto ou link acima — ele aparecerá instantaneamente no seu outro dispositivo.</p>
+            <p class="muted-text">Cole qualquer texto, link ou anexe um arquivo (até 15 MB) acima — ele aparecerá instantaneamente no seu outro dispositivo.</p>
           </div>
         </div>
       </section>
@@ -271,17 +278,6 @@
               <span class="code-label" id="activeDropCodeLabel">Código de acesso único</span>
               <div class="code-digits mono" id="activeDropCode">000-000</div>
               <span class="code-hint" id="activeDropHint">Toque para copiar o código</span>
-            </div>
-
-            <!-- Progresso P2P (visível durante transferência direta) -->
-            <div class="p2p-progress-wrap hidden" id="activeDropProgressWrap">
-              <div class="p2p-progress-header">
-                <span class="p2p-progress-label" id="activeDropProgressLabel">Conectando via WebRTC...</span>
-                <span class="mono p2p-progress-pct" id="activeDropProgressPct">0%</span>
-              </div>
-              <div class="p2p-progress-track">
-                <div class="p2p-progress-bar" id="activeDropProgressBar"></div>
-              </div>
             </div>
 
             <div class="active-drop-meta">

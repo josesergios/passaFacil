@@ -82,8 +82,8 @@ test('generateSixDigitCode sempre retorna 6 dígitos numéricos entre 100000 e 9
 });
 
 test('buildDropUrl gera link limpo com ?code= removendo parâmetros e hash antigos', () => {
-  const url = buildDropUrl('842-190', 'https://josesergios.github.io/passaFacil/?old=1#secao');
-  assert.equal(url, 'https://josesergios.github.io/passaFacil/?code=842190');
+  const url = buildDropUrl('842-190', 'https://josesergios.github.io/passafacil/?old=1#secao');
+  assert.equal(url, 'https://josesergios.github.io/passafacil/?code=842190');
 });
 
 test('formatRelativeTime calcula corretamente tempos relativos em pt-BR', () => {

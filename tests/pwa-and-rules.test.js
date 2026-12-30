@@ -28,9 +28,10 @@ test('manifest.json atende todos os requisitos PWA Android e aponta para ícones
 test('sw.js faz cache de todos os arquivos estáticos essenciais e ignora APIs do Firebase', () => {
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 
-  for (const asset of ['./index.html', './styles.css', './app.js', './utils.js', './chunks.js', './manifest.json']) {
+  for (const asset of ['./index.html', './styles.css', './app.js', './utils.js', './chunks.js', './qrcode.min.js', './manifest.json']) {
     assert.ok(sw.includes(`'${asset}'`), `sw.js deve incluir ${asset} no cache estático`);
   }
+  assert.ok(sw.includes("cache: 'no-cache'"), 'sw.js deve revalidar JS/CSS/HTML contra cache HTTP');
   assert.ok(sw.includes('firestore.googleapis.com'), 'sw.js deve ignorar chamadas do Firestore');
   assert.ok(sw.includes('identitytoolkit.googleapis.com'), 'sw.js deve ignorar chamadas do Firebase Auth');
 });
@@ -49,6 +50,7 @@ test('firestore.rules mantém todas as garantias de segurança da auditoria (not
   assert.ok(rules.includes("duration.value(25, 'h')"), 'Deve limitar validade máxima do expiresAt');
   assert.ok(rules.includes('match /users/{uid}/files/{fileId}'), 'Deve proteger arquivos privados em chunks no Modo Pessoal');
   assert.ok(rules.includes('match /fileDrops/{code6Digits}'), 'Deve proteger arquivos temporários em chunks na Entrega Segura');
+  assert.ok(rules.includes('chunkIndex == string(request.resource.data.index)'), 'Deve amarrar chunkIndex ao campo index');
   assert.ok(rules.includes('resource != null'), 'Deve proteger dereferência de resource.data');
   assert.ok(rules.includes('allow update: if false;'), 'Deve bloquear updates mutáveis');
   assert.ok(rules.includes('match /{document=**}'), 'Deve possuir regra explícita de default-deny');

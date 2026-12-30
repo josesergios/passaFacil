@@ -30,7 +30,7 @@ jobs:
           FIREBASE_CONFIG_JSON: ${{ secrets.FIREBASE_CONFIG_JSON }}
         run: |
           mkdir -p _site
-          cp index.html styles.css app.js utils.js chunks.js manifest.json sw.js _site/
+          cp index.html styles.css app.js utils.js chunks.js qrcode.min.js manifest.json sw.js _site/
           cp -r icons _site/
           node -e "
             const raw = process.env.FIREBASE_CONFIG_JSON;
@@ -47,7 +47,7 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: Enviar artefato do Pages
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: ./_site
 

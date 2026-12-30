@@ -138,6 +138,18 @@ if (!IS_DEMO_MODE) {
   app = initializeApp(firebaseConfig);
   auth = getAuth(app);
   db = getFirestore(app);
+
+  // Proteção opcional contra força bruta via Firebase App Check (ativa automaticamente se appCheckSiteKey existir)
+  if (firebaseConfig.appCheckSiteKey) {
+    import('https://www.gstatic.com/firebasejs/11.3.1/firebase-app-check.js')
+      .then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
+        initializeAppCheck(app, {
+          provider: new ReCaptchaV3Provider(firebaseConfig.appCheckSiteKey),
+          isTokenAutoRefreshEnabled: true,
+        });
+      })
+      .catch((err) => console.warn('App Check não inicializado:', err));
+  }
 }
 
 // ============================================================================
@@ -145,7 +157,6 @@ if (!IS_DEMO_MODE) {
 // ============================================================================
 const state = {
   mode: 'personal', // 'personal' | 'safedrop'
-  dropSubMode: 'text', // 'text' | 'file'
   user: null,
   selectedType: 'AUTO',
   selectedTtlMinutes: 10,
@@ -156,8 +167,10 @@ const state = {
   personalP2pDocs: [],
   unsubscribePersonalP2p: null,
   personalP2pReceivers: new Map(),
+  cleaningExpiredIds: new Set(),
   activeDrop: null, // { code, content, type, expiresAtMs, burnAfterReading, isP2p, fileName, fileSize, chunkCount }
-  p2pReceiver: null, // { blobUrl, fileName }
+  p2pReceiver: null, // { blobUrl, fileName, retryArgs }
+  lastFocusedElement: null,
   countdownTimer: null,
   relativeTimeTimer: null,
   deferredInstallPrompt: null,
@@ -184,6 +197,7 @@ const els = {
   panelPersonal: $('panelPersonal'),
   panelSafeDrop: $('panelSafeDrop'),
 
+  personalAuthLoading: $('personalAuthLoading'),
   personalAuthGate: $('personalAuthGate'),
   personalAuthedContent: $('personalAuthedContent'),
   gateSignInBtn: $('gateSignInBtn'),
@@ -214,10 +228,6 @@ const els = {
   activeDropCodeLabel: $('activeDropCodeLabel'),
   activeDropCode: $('activeDropCode'),
   activeDropHint: $('activeDropHint'),
-  activeDropProgressWrap: $('activeDropProgressWrap'),
-  activeDropProgressLabel: $('activeDropProgressLabel'),
-  activeDropProgressPct: $('activeDropProgressPct'),
-  activeDropProgressBar: $('activeDropProgressBar'),
   copyCodeShowcase: $('copyCodeShowcase'),
   countdownText: $('countdownText'),
   activeDropBurnBadge: $('activeDropBurnBadge'),
@@ -677,7 +687,19 @@ function subscribePersonalP2p(uid) {
       for (const docSnap of snapshot.docs) {
         const data = docSnap.data();
         const expiresAtMs = data.expiresAt?.toMillis ? data.expiresAt.toMillis() : 0;
-        if (expiresAtMs && now >= expiresAtMs) continue;
+        if (expiresAtMs && now >= expiresAtMs) {
+          // Limpa arquivos vencidos (> 24h) em background para não acumular espaço no plano Spark
+          if (!state.cleaningExpiredIds.has(docSnap.id)) {
+            state.cleaningExpiredIds.add(docSnap.id);
+            const expiredChunks = Number(data.chunkCount) || 0;
+            deleteFileChunks(expiredChunks, (idx) =>
+              deleteDoc(doc(db, 'users', uid, 'files', docSnap.id, 'chunks', String(idx)))
+            )
+              .then(() => deleteDoc(doc(db, 'users', uid, 'files', docSnap.id)).catch(() => {}))
+              .finally(() => state.cleaningExpiredIds.delete(docSnap.id));
+          }
+          continue;
+        }
 
         activeDocs.push({
           id: docSnap.id,
@@ -695,6 +717,7 @@ function subscribePersonalP2p(uid) {
     },
     (err) => {
       console.error('Erro no onSnapshot de /users/{uid}/files:', err);
+      showToast('Erro ao sincronizar arquivos temporários.', 'error');
     }
   );
 }
@@ -714,6 +737,7 @@ async function sendPersonalP2pFile(file) {
   const expiresAtMs = Date.now() + 24 * 60 * 60 * 1000; // 24h
   const uid = state.user.uid;
   const fileDocRef = doc(db, 'users', uid, 'files', fileId);
+  const writtenChunks = [];
 
   els.personalSendBtn.disabled = true;
   els.personalSendLabel.textContent = 'Enviando 0%...';
@@ -728,6 +752,9 @@ async function sendPersonalP2pFile(file) {
         }),
       ({ percent }) => {
         els.personalSendLabel.textContent = `Enviando ${percent}%...`;
+      },
+      (idx) => {
+        writtenChunks.push(idx);
       }
     );
 
@@ -744,6 +771,13 @@ async function sendPersonalP2pFile(file) {
     showToast('Arquivo enviado! Já está disponível em todos os seus aparelhos.', 'success');
   } catch (err) {
     console.error('Erro ao enviar arquivo em blocos:', err);
+    if (writtenChunks.length > 0) {
+      await Promise.all(
+        writtenChunks.map((idx) =>
+          deleteDoc(doc(db, 'users', uid, 'files', fileId, 'chunks', String(idx))).catch(() => {})
+        )
+      );
+    }
     showToast(err.message || 'Erro ao enviar arquivo.', 'error');
   } finally {
     els.personalSendBtn.disabled = false;
@@ -751,6 +785,20 @@ async function sendPersonalP2pFile(file) {
       ? 'Enviar Arquivo'
       : 'Enviar';
   }
+}
+
+function updatePersonalFileProgress(fileId, rxState) {
+  const card = els.personalP2pList.querySelector(`[data-file-id="${CSS.escape(fileId)}"]`);
+  if (!card) return false;
+  const lbl = card.querySelector('.p2p-progress-label');
+  const pct = card.querySelector('.p2p-progress-pct');
+  const bar = card.querySelector('.p2p-progress-bar');
+  if (!lbl || !pct || !bar) return false;
+
+  lbl.textContent = rxState.statusText || 'Baixando...';
+  pct.textContent = `${rxState.progressPct || 0}%`;
+  bar.style.width = `${rxState.progressPct || 0}%`;
+  return true;
 }
 
 async function receivePersonalP2pFile(fileDoc) {
@@ -788,7 +836,9 @@ async function receivePersonalP2pFile(fileDoc) {
       ({ percent }) => {
         rxState.progressPct = percent;
         rxState.statusText = `Baixando na qualidade original (${percent}%)...`;
-        renderPersonalP2pList();
+        if (!updatePersonalFileProgress(fileDoc.id, rxState)) {
+          renderPersonalP2pList();
+        }
       }
     );
 
@@ -866,6 +916,7 @@ function renderPersonalP2pList() {
 
     const card = document.createElement('article');
     card.className = 'item-card personal-p2p-card';
+    card.dataset.fileId = fileDoc.id;
 
     const meta = document.createElement('div');
     meta.className = 'item-meta';
@@ -960,10 +1011,6 @@ function renderPersonalP2pList() {
 // ============================================================================
 // ENTREGA SEGURA — /drops/{code6Digits} e /fileDrops/{code6Digits}
 // ============================================================================
-function cleanupP2pSender() {
-  // Mantido por compatibilidade; transferência agora usa chunks no Firestore.
-}
-
 function cleanupP2pReceiver() {
   if (!state.p2pReceiver) return;
   if (state.p2pReceiver.blobUrl) {
@@ -987,12 +1034,11 @@ async function createSafeDrop(content, ttlMinutes, burnAfterReading) {
     return;
   }
 
-  cleanupP2pSender();
-  const code = generateSixDigitCode();
   const type = detectContentType(trimmed, 'AUTO');
   const expiresAtMs = Date.now() + ttlMinutes * 60 * 1000;
 
   if (IS_DEMO_MODE) {
+    const code = generateSixDigitCode();
     const drops = demoStore.getDrops();
     drops[code] = {
       content: trimmed,
@@ -1009,14 +1055,25 @@ async function createSafeDrop(content, ttlMinutes, burnAfterReading) {
   }
 
   try {
-    await setDoc(doc(db, 'drops', code), {
-      content: trimmed,
-      type,
-      createdAt: serverTimestamp(),
-      expiresAt: Timestamp.fromMillis(expiresAtMs),
-      burnAfterReading: Boolean(burnAfterReading),
-      ownerUid: state.user.uid,
-    });
+    let code = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const candidate = generateSixDigitCode();
+      try {
+        await setDoc(doc(db, 'drops', candidate), {
+          content: trimmed,
+          type,
+          createdAt: serverTimestamp(),
+          expiresAt: Timestamp.fromMillis(expiresAtMs),
+          burnAfterReading: Boolean(burnAfterReading),
+          ownerUid: state.user.uid,
+        });
+        code = candidate;
+        break;
+      } catch (err) {
+        if (err.code === 'permission-denied' && attempt < 2) continue;
+        throw err;
+      }
+    }
 
     setActiveDrop({ code, content: trimmed, type, expiresAtMs, burnAfterReading, isP2p: false });
     showToast(`Código ${formatCodeDisplay(code)} gerado!`, 'success');
@@ -1042,41 +1099,67 @@ async function createP2pTransfer(file) {
     return;
   }
 
-  const code = generateSixDigitCode();
   const expiresAtMs = Date.now() + state.selectedTtlMinutes * 60 * 1000;
   const burnAfterReading = Boolean(els.burnAfterReadingToggle.checked);
-  const fileDropRef = doc(db, 'fileDrops', code);
 
   els.createDropSubmitBtn.disabled = true;
   els.createDropSubmitLabel.textContent = 'Enviando arquivo 0%...';
 
-  try {
-    const { chunkCount } = await uploadFileInChunks(
-      file,
-      (idx, data) =>
-        setDoc(doc(db, 'fileDrops', code, 'chunks', String(idx)), {
-          index: idx,
-          data,
-          ownerUid: state.user.uid,
-        }),
-      ({ percent }) => {
-        els.createDropSubmitLabel.textContent = `Enviando arquivo ${percent}%...`;
-      }
-    );
+  let activeCode = null;
+  let writtenChunks = [];
 
-    await setDoc(fileDropRef, {
-      fileName: file.name.slice(0, 240),
-      fileSize: file.size,
-      fileType: (file.type || 'application/octet-stream').slice(0, 120),
-      chunkCount,
-      burnAfterReading,
-      ownerUid: state.user.uid,
-      createdAt: serverTimestamp(),
-      expiresAt: Timestamp.fromMillis(expiresAtMs),
-    });
+  try {
+    let chunkCount = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      activeCode = generateSixDigitCode();
+      writtenChunks = [];
+      const fileDropRef = doc(db, 'fileDrops', activeCode);
+
+      try {
+        const res = await uploadFileInChunks(
+          file,
+          (idx, data) =>
+            setDoc(doc(db, 'fileDrops', activeCode, 'chunks', String(idx)), {
+              index: idx,
+              data,
+              ownerUid: state.user.uid,
+            }),
+          ({ percent }) => {
+            els.createDropSubmitLabel.textContent = `Enviando arquivo ${percent}%...`;
+          },
+          (idx) => {
+            writtenChunks.push(idx);
+          }
+        );
+        chunkCount = res.chunkCount;
+
+        await setDoc(fileDropRef, {
+          fileName: file.name.slice(0, 240),
+          fileSize: file.size,
+          fileType: (file.type || 'application/octet-stream').slice(0, 120),
+          chunkCount,
+          burnAfterReading,
+          ownerUid: state.user.uid,
+          createdAt: serverTimestamp(),
+          expiresAt: Timestamp.fromMillis(expiresAtMs),
+        });
+        break;
+      } catch (err) {
+        if (writtenChunks.length > 0) {
+          await Promise.all(
+            writtenChunks.map((idx) =>
+              deleteDoc(doc(db, 'fileDrops', activeCode, 'chunks', String(idx))).catch(() => {})
+            )
+          );
+          writtenChunks = [];
+        }
+        if (err.code === 'permission-denied' && attempt < 2) continue;
+        throw err;
+      }
+    }
 
     setActiveDrop({
-      code,
+      code: activeCode,
       type: 'ARQUIVO',
       expiresAtMs,
       burnAfterReading,
@@ -1086,7 +1169,7 @@ async function createP2pTransfer(file) {
       fileSize: file.size,
     });
     setSelectedP2pFile(null);
-    showToast(`Código ${formatCodeDisplay(code)} pronto para download!`, 'success');
+    showToast(`Código ${formatCodeDisplay(activeCode)} pronto para download!`, 'success');
   } catch (err) {
     console.error('Erro ao enviar arquivo seguro:', err);
     showToast(err.message || 'Erro ao enviar arquivo. Tente novamente.', 'error');
@@ -1135,6 +1218,7 @@ async function receiveP2pFile(cleanCode, fileDropRef, data) {
     state.p2pReceiver = {
       blobUrl,
       fileName: data.fileName || 'arquivo',
+      retryArgs: null,
     };
 
     els.rxFileBar.style.width = '100%';
@@ -1158,7 +1242,14 @@ async function receiveP2pFile(cleanCode, fileDropRef, data) {
     }
   } catch (err) {
     console.error('Erro ao baixar arquivo seguro:', err);
+    state.p2pReceiver = {
+      blobUrl: null,
+      fileName: data.fileName || 'arquivo',
+      retryArgs: [cleanCode, fileDropRef, data],
+    };
     els.rxFileStatus.textContent = err.message || 'Erro ao baixar arquivo.';
+    els.rxDownloadBtn.disabled = false;
+    els.rxDownloadBtn.textContent = '↻ Tentar novamente';
     showToast(err.message || 'Não foi possível baixar o arquivo.', 'error');
   }
 }
@@ -1339,9 +1430,16 @@ function updateAccountUI() {
   const displayName = user.displayName || user.email?.split('@')[0] || 'Conta';
   els.accountLabel.textContent = displayName.split(' ')[0];
 
-  if (user.photoURL) {
-    els.accountAvatar.innerHTML = `<img src="${user.photoURL}" alt="" referrerpolicy="no-referrer" />`;
-    els.profileAvatarLg.innerHTML = `<img src="${user.photoURL}" alt="" referrerpolicy="no-referrer" />`;
+  if (user.photoURL && isUrl(user.photoURL)) {
+    const createAvatarImg = () => {
+      const img = document.createElement('img');
+      img.src = user.photoURL;
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      return img;
+    };
+    els.accountAvatar.replaceChildren(createAvatarImg());
+    els.profileAvatarLg.replaceChildren(createAvatarImg());
   } else {
     const initials = getInitials(displayName);
     els.accountAvatar.textContent = initials;
@@ -1360,6 +1458,7 @@ function updateAccountUI() {
 
 function updatePanelsVisibility() {
   const isAuthed = Boolean(state.user);
+  els.personalAuthLoading.classList.add('hidden');
   els.personalAuthGate.classList.toggle('hidden', isAuthed);
   els.personalAuthedContent.classList.toggle('hidden', !isAuthed);
   els.createDropSection.classList.toggle('hidden', !isAuthed);
@@ -1465,7 +1564,7 @@ function renderPersonalItems() {
 
 function setSelectedP2pFile(file) {
   if (file && file.size > MAX_FILE_BYTES) {
-    showToast('Arquivo muito grande! O limite máximo é 15 MB.', 'danger');
+    showToast('Arquivo muito grande! O limite máximo é 15 MB.', 'error');
     els.p2pFileInput.value = '';
     return;
   }
@@ -1502,10 +1601,6 @@ function setActiveDrop(drop) {
     ? `${drop.fileName} • ${formatFileSize(drop.fileSize)} • Sem compressão`
     : 'Toque para copiar o código';
 
-  els.activeDropProgressWrap.classList.add('hidden');
-  els.activeDropProgressBar.style.width = '0%';
-  els.activeDropProgressPct.textContent = '0%';
-
   els.activeDropTypeBadge.textContent = drop.type || 'TEXTO';
   els.activeDropBurnBadge.classList.toggle('hidden', !drop.burnAfterReading);
   els.revokeActiveDropBtn.textContent = 'Revogar e destruir agora';
@@ -1537,7 +1632,6 @@ function startDropCountdown() {
 }
 
 function clearActiveDropUI() {
-  cleanupP2pSender();
   state.activeDrop = null;
   if (state.countdownTimer) {
     clearInterval(state.countdownTimer);
@@ -1611,12 +1705,21 @@ function updateOnlineStatus() {
 // ============================================================================
 function openModal(id) {
   const el = $(id);
-  if (el) el.classList.remove('hidden');
+  if (!el) return;
+  state.lastFocusedElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  el.classList.remove('hidden');
+  const firstFocusable = el.querySelector('button:not([disabled]):not(.hidden), [href], input:not([disabled])');
+  firstFocusable?.focus();
 }
 
 function closeModal(id) {
   const el = $(id);
-  if (el) el.classList.add('hidden');
+  if (!el || el.classList.contains('hidden')) return;
+  el.classList.add('hidden');
+  if (state.lastFocusedElement && document.contains(state.lastFocusedElement)) {
+    state.lastFocusedElement.focus();
+  }
+  state.lastFocusedElement = null;
 }
 
 // ============================================================================
@@ -1653,7 +1756,7 @@ function bindEvents() {
   });
   [els.authModal, els.qrModal].forEach((backdrop) => {
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) backdrop.classList.add('hidden');
+      if (e.target === backdrop) closeModal(backdrop.id);
     });
   });
   document.addEventListener('keydown', (e) => {
@@ -1720,6 +1823,14 @@ function bindEvents() {
     els.personalComposerForm.classList.remove('drag-over');
     const file = e.dataTransfer?.files?.[0];
     if (file) setSelectedPersonalFile(file);
+  });
+  els.personalComposerForm.addEventListener('paste', (e) => {
+    const file = e.clipboardData?.files?.[0];
+    if (file) {
+      e.preventDefault();
+      setSelectedPersonalFile(file);
+      showToast(`Arquivo "${file.name || 'imagem'}" colado!`, 'accent');
+    }
   });
 
   // Modo Pessoal: enviar item (texto ou arquivo P2P)
@@ -1799,6 +1910,14 @@ function bindEvents() {
     const file = e.dataTransfer?.files?.[0];
     if (file) setSelectedP2pFile(file);
   });
+  els.createDropForm.addEventListener('paste', (e) => {
+    const file = e.clipboardData?.files?.[0];
+    if (file) {
+      e.preventDefault();
+      setSelectedP2pFile(file);
+      showToast(`Arquivo "${file.name || 'imagem'}" colado!`, 'accent');
+    }
+  });
 
   els.p2pFileInput.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
@@ -1852,13 +1971,11 @@ function bindEvents() {
   });
 
   els.rxDownloadBtn.addEventListener('click', () => {
-    if (!state.p2pReceiver?.blobUrl) return;
-    const a = document.createElement('a');
-    a.href = state.p2pReceiver.blobUrl;
-    a.download = state.p2pReceiver.fileName || 'arquivo';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    if (state.p2pReceiver?.blobUrl) {
+      triggerBlobDownload(state.p2pReceiver.blobUrl, state.p2pReceiver.fileName);
+    } else if (state.p2pReceiver?.retryArgs) {
+      receiveP2pFile(...state.p2pReceiver.retryArgs);
+    }
   });
 
   els.clearReceivedBtn.addEventListener('click', resetReceiveUI);

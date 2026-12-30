@@ -105,7 +105,7 @@ export function generateSixDigitCode(cryptoObj = globalThis.crypto) {
   return String(num);
 }
 
-export function buildDropUrl(code6, baseUrl = globalThis.location?.href || 'https://josesergios.github.io/passaFacil/') {
+export function buildDropUrl(code6, baseUrl = globalThis.location?.href || 'https://josesergios.github.io/passafacil/') {
   const clean = normalizeCode(code6);
   const url = new URL(baseUrl);
   url.search = '';

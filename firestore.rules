@@ -77,6 +77,7 @@ service cloud.firestore {
           && request.resource.data.index is int
           && request.resource.data.index >= 0
           && request.resource.data.index < 32
+          && chunkIndex == string(request.resource.data.index)
           && isValidChunkData(request.resource.data.data);
 
         allow update: if false;
@@ -178,6 +179,7 @@ service cloud.firestore {
           && request.resource.data.index is int
           && request.resource.data.index >= 0
           && request.resource.data.index < 32
+          && chunkIndex == string(request.resource.data.index)
           && isValidChunkData(request.resource.data.data);
 
         allow update: if false;

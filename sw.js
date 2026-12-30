@@ -2,7 +2,7 @@
    PassaFácil — Service Worker (PWA Android & Cache Estático)
    ========================================================================== */
 
-const CACHE_NAME = 'passafacil-static-v17';
+const CACHE_NAME = 'passafacil-static-v18';
 
 const STATIC_ASSETS = [
   './',
@@ -11,6 +11,7 @@ const STATIC_ASSETS = [
   './app.js',
   './utils.js',
   './chunks.js',
+  './qrcode.min.js',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-96.png',
@@ -18,12 +19,18 @@ const STATIC_ASSETS = [
   './icons/icon-512.png',
 ];
 
-// Instalação: pré-carrega os arquivos estáticos do App Shell
+// Instalação: pré-carrega os arquivos estáticos do App Shell ignorando cache HTTP antigo
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(STATIC_ASSETS))
+      .then((cache) =>
+        Promise.all(
+          STATIC_ASSETS.map((asset) =>
+            cache.add(new Request(asset, { cache: 'reload' }))
+          )
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -67,10 +74,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navegação (ex.: abrir ./ ou ./?code=842190): Network-First com fallback offline
+  // Navegação (ex.: abrir ./ ou ./?code=842190): Network-First com revalidação contra HTTP cache
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
@@ -81,7 +88,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Mesma origem: ícones usam Cache-First; JS/CSS/JSON usam Network-First para evitar cache travado
+  // Mesma origem: ícones usam Cache-First; JS/CSS/JSON usam Network-First com cache: 'no-cache'
   if (url.origin === self.location.origin) {
     const isImage = /\.(png|svg|ico|webp)$/i.test(url.pathname);
     if (isImage) {
@@ -92,7 +99,7 @@ self.addEventListener('fetch', (event) => {
     }
 
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
           if (response && response.status === 200) {
             const clone = response.clone();
