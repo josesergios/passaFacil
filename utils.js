@@ -3,6 +3,7 @@
  */
 
 export const MAX_BYTES = 51200; // 50 KB
+export const P2P_CHUNK_SIZE = 65536; // 64 KB por chunk WebRTC
 export const VALID_TYPES = ['LINK', 'TEXTO', 'NOTA'];
 
 const textEncoder = new TextEncoder();
@@ -14,6 +15,25 @@ export function getByteSize(str) {
 export function formatByteCounter(bytes) {
   if (bytes < 1024) return `${bytes} B / 50 KB`;
   return `${(bytes / 1024).toFixed(1)} KB / 50 KB`;
+}
+
+export function formatFileSize(bytes) {
+  const n = Math.max(0, Number(bytes) || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function getFileEmoji(mimeType = '', fileName = '') {
+  const mime = String(mimeType).toLowerCase();
+  const name = String(fileName).toLowerCase();
+  if (mime.startsWith('image/') || /\.(png|jpe?g|webp|gif|heic|raw|svg)$/.test(name)) return '🖼️';
+  if (mime === 'application/pdf' || name.endsWith('.pdf')) return '📄';
+  if (mime.includes('zip') || mime.includes('compressed') || /\.(zip|rar|7z|tar|gz)$/.test(name)) return '🗜️';
+  if (mime.startsWith('audio/') || /\.(mp3|wav|m4a|flac|ogg)$/.test(name)) return '🎵';
+  if (mime.startsWith('video/') || /\.(mp4|mov|webm|mkv)$/.test(name)) return '🎬';
+  return '📎';
 }
 
 export function isUrl(text) {

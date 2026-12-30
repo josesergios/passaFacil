@@ -230,7 +230,7 @@
             <div class="active-drop-top">
               <span class="pill-live">
                 <span class="pulse-dot"></span>
-                Entrega Ativa
+                <span id="activeDropStatusLabel">Entrega Ativa</span>
               </span>
               <div class="countdown-badge" id="activeDropCountdown" title="Tempo restante">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -242,9 +242,20 @@
             </div>
 
             <div class="code-showcase" id="copyCodeShowcase" role="button" tabindex="0" title="Clique para copiar o código">
-              <span class="code-label">Código de acesso único</span>
+              <span class="code-label" id="activeDropCodeLabel">Código de acesso único</span>
               <div class="code-digits mono" id="activeDropCode">000-000</div>
-              <span class="code-hint">Toque para copiar o código</span>
+              <span class="code-hint" id="activeDropHint">Toque para copiar o código</span>
+            </div>
+
+            <!-- Progresso P2P (visível durante transferência direta) -->
+            <div class="p2p-progress-wrap hidden" id="activeDropProgressWrap">
+              <div class="p2p-progress-header">
+                <span class="p2p-progress-label" id="activeDropProgressLabel">Conectando via WebRTC...</span>
+                <span class="mono p2p-progress-pct" id="activeDropProgressPct">0%</span>
+              </div>
+              <div class="p2p-progress-track">
+                <div class="p2p-progress-bar" id="activeDropProgressBar"></div>
+              </div>
             </div>
 
             <div class="active-drop-meta">
@@ -313,7 +324,7 @@
               </button>
             </form>
 
-            <!-- Resultado recebido -->
+            <!-- Resultado recebido: Texto / Link -->
             <div class="received-result hidden" id="receivedResultBox">
               <div class="received-result-header">
                 <span class="tag" id="receivedTypeTag">TEXTO</span>
@@ -331,7 +342,42 @@
                   Abrir Link ↗
                 </a>
                 <button type="button" class="btn btn-ghost btn-sm" id="clearReceivedBtn">
-                  Limpar
+                  Abrir outro código
+                </button>
+              </div>
+            </div>
+
+            <!-- Resultado recebido: Arquivo P2P (qualidade 100% original) -->
+            <div class="received-result hidden" id="receivedFileBox">
+              <div class="received-result-header">
+                <span class="tag tag-accent">ARQUIVO P2P</span>
+                <span class="p2p-quality-badge">Qualidade 100% original</span>
+              </div>
+
+              <div class="file-preview-card">
+                <span class="file-preview-icon" id="rxFileIcon">📄</span>
+                <div class="file-preview-info">
+                  <strong class="file-preview-name" id="rxFileName">arquivo.pdf</strong>
+                  <span class="file-preview-meta" id="rxFileMeta">0 KB • Sem compressão</span>
+                </div>
+              </div>
+
+              <div class="p2p-progress-wrap">
+                <div class="p2p-progress-header">
+                  <span class="p2p-progress-label" id="rxFileStatus">Conectando via WebRTC...</span>
+                  <span class="mono p2p-progress-pct" id="rxFilePct">0%</span>
+                </div>
+                <div class="p2p-progress-track">
+                  <div class="p2p-progress-bar" id="rxFileBar"></div>
+                </div>
+              </div>
+
+              <div class="received-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="rxDownloadBtn" disabled>
+                  ⬇ Baixar Arquivo
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="clearReceivedFileBtn">
+                  Abrir outro código
                 </button>
               </div>
             </div>
@@ -342,11 +388,22 @@
             <div class="card-header-row">
               <div>
                 <h2 class="card-title">Criar Entrega Segura</h2>
-                <p class="card-subtitle">Gere um código de 6 dígitos com expiração automática</p>
+                <p class="card-subtitle">Envie texto temporário ou arquivo original via P2P</p>
               </div>
               <span class="byte-counter" id="dropByteCounter">0 / 50 KB</span>
             </div>
 
+            <!-- Sub-seletor: Texto/Link vs Arquivo (P2P) -->
+            <div class="sub-tabs" role="tablist" aria-label="Tipo de Entrega Segura">
+              <button type="button" role="tab" class="sub-tab active" id="dropSubTabText" aria-selected="true">
+                Texto / Link
+              </button>
+              <button type="button" role="tab" class="sub-tab" id="dropSubTabFile" aria-selected="false">
+                Arquivo (P2P)
+              </button>
+            </div>
+
+            <!-- Formulário 1: Texto / Link (salvo no Firestore) -->
             <form id="createDropForm" class="stack-sm">
               <textarea
                 id="dropContentInput"
@@ -384,6 +441,42 @@
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 </svg>
                 <span>Gerar Código Seguro</span>
+              </button>
+            </form>
+
+            <!-- Formulário 2: Arquivo P2P (WebRTC direto sem compressão) -->
+            <form id="createP2pForm" class="stack-sm hidden">
+              <input type="file" id="p2pFileInput" class="hidden" />
+              <div class="p2p-dropzone" id="p2pDropzone" role="button" tabindex="0">
+                <div class="p2p-dropzone-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="17 8 12 3 7 8" />
+                    <line x1="12" y1="3" x2="12" y2="15" />
+                  </svg>
+                </div>
+                <strong class="p2p-dropzone-title">Toque ou arraste um PDF, imagem ou documento</strong>
+                <span class="p2p-dropzone-sub">Qualidade 100% original • Sem compressão • 0 bytes no servidor</span>
+              </div>
+
+              <div class="file-preview-card hidden" id="p2pSelectedFileBox">
+                <span class="file-preview-icon" id="p2pSelectedFileIcon">📄</span>
+                <div class="file-preview-info">
+                  <strong class="file-preview-name" id="p2pSelectedFileName">arquivo.pdf</strong>
+                  <span class="file-preview-meta" id="p2pSelectedFileMeta">0 KB • Original sem compressão</span>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="p2pClearFileBtn">Trocar</button>
+              </div>
+
+              <p class="p2p-hint-box">
+                Mantenha esta tela aberta até o outro dispositivo concluir o download direto.
+              </p>
+
+              <button type="submit" class="btn btn-primary btn-full" id="createP2pSubmitBtn" disabled>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+                <span>Gerar Código P2P (6 dígitos)</span>
               </button>
             </form>
           </section>

@@ -28,7 +28,7 @@ test('manifest.json atende todos os requisitos PWA Android e aponta para ícones
 test('sw.js faz cache de todos os arquivos estáticos essenciais e ignora APIs do Firebase', () => {
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 
-  for (const asset of ['./index.html', './styles.css', './app.js', './utils.js', './manifest.json']) {
+  for (const asset of ['./index.html', './styles.css', './app.js', './utils.js', './p2p.js', './manifest.json']) {
     assert.ok(sw.includes(`'${asset}'`), `sw.js deve incluir ${asset} no cache estático`);
   }
   assert.ok(sw.includes('firestore.googleapis.com'), 'sw.js deve ignorar chamadas do Firestore');
@@ -39,13 +39,15 @@ test('firestore.rules mantém todas as garantias de segurança da auditoria (not
   const rules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
 
   assert.ok(rules.includes("rules_version = '2';"), 'Deve usar rules_version 2');
-  assert.ok(rules.includes('allow list: if false;'), 'Deve bloquear listagem em /drops');
+  assert.ok(rules.includes('allow list: if false;'), 'Deve bloquear listagem em /drops e /p2p');
   assert.ok(rules.includes('keys().hasOnly('), 'Deve restringir schema com keys().hasOnly');
   assert.ok(rules.includes('51200'), 'Deve limitar conteúdo a 50 KB');
   assert.ok(rules.includes('.toUtf8().size()'), 'Deve usar o método válido toUtf8().size() do Firestore Rules');
   assert.equal(rules.includes('.utf8()'), false, 'Não deve usar o método inexistente .utf8()');
   assert.ok(rules.includes('createdAt == request.time'), 'Deve validar createdAt == request.time');
   assert.ok(rules.includes("duration.value(25, 'h')"), 'Deve limitar validade máxima do expiresAt');
+  assert.ok(rules.includes('match /p2p/{code6Digits}'), 'Deve proteger sinalização WebRTC P2P');
+  assert.ok(rules.includes("!('answerSdp' in resource.data)"), 'Deve permitir gravar answerSdp apenas uma vez');
   assert.ok(rules.includes('resource != null'), 'Deve proteger dereferência de resource.data');
   assert.ok(rules.includes('allow update: if false;'), 'Deve bloquear updates mutáveis');
   assert.ok(rules.includes('match /{document=**}'), 'Deve possuir regra explícita de default-deny');

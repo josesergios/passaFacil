@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MAX_BYTES,
+  P2P_CHUNK_SIZE,
   getByteSize,
   formatByteCounter,
+  formatFileSize,
+  getFileEmoji,
   isUrl,
   looksLikeCode,
   detectContentType,
@@ -103,4 +106,16 @@ test('getInitials e mapAuthError tratam entradas válidas e fallback', () => {
   assert.equal(mapAuthError('auth/unauthorized-domain'), 'Domínio não autorizado no Firebase Auth.');
   assert.equal(mapAuthError('auth/unknown'), 'Não foi possível autenticar (auth/unknown).');
   assert.equal(mapAuthError(''), 'Não foi possível autenticar. Tente novamente.');
+});
+
+test('formatFileSize, getFileEmoji e P2P_CHUNK_SIZE tratam arquivos P2P corretamente', () => {
+  assert.equal(P2P_CHUNK_SIZE, 65536);
+  assert.equal(formatFileSize(500), '500 B');
+  assert.equal(formatFileSize(2048), '2.0 KB');
+  assert.equal(formatFileSize(5 * 1024 * 1024), '5.0 MB');
+  assert.equal(formatFileSize(2 * 1024 * 1024 * 1024), '2.00 GB');
+  assert.equal(getFileEmoji('application/pdf', 'boleto.pdf'), '📄');
+  assert.equal(getFileEmoji('image/png', 'foto.png'), '🖼️');
+  assert.equal(getFileEmoji('application/zip', 'pacote.zip'), '🗜️');
+  assert.equal(getFileEmoji('application/octet-stream', 'dados.bin'), '📎');
 });

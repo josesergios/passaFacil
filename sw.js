@@ -2,7 +2,7 @@
    PassaFácil — Service Worker (PWA Android & Cache Estático)
    ========================================================================== */
 
-const CACHE_NAME = 'passafacil-static-v11';
+const CACHE_NAME = 'passafacil-static-v12';
 
 const STATIC_ASSETS = [
   './',
@@ -10,6 +10,7 @@ const STATIC_ASSETS = [
   './styles.css',
   './app.js',
   './utils.js',
+  './p2p.js',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-96.png',

@@ -32,18 +32,15 @@ service cloud.firestore {
       allow update: if false;
     }
 
-    // 2. Coleção temporária: /drops/{code6Digits}
+    // 2. Coleção temporária de textos/links: /drops/{code6Digits}
     // Campos: { content, type, createdAt, expiresAt, burnAfterReading, ownerUid }
     // Apenas o proprietário cria/revoga; terceiros só abrem via código exato (get) sem login.
     match /drops/{code6Digits} {
-      // Bloquear listagem geral para evitar varredura de códigos ativos
       allow list: if false;
 
-      // Permitir leitura direta (get) sem login apenas se o documento existir e não tiver expirado
       allow get: if resource != null
         && request.time < resource.data.expiresAt;
 
-      // Permitir criação apenas pela conta proprietária, com schema estrito, < 50 KB e validade <= 25h
       allow create: if isOwnerAccount()
         && code6Digits.matches('^[0-9]{6}$')
         && request.resource.data.keys().hasOnly([
@@ -63,15 +60,62 @@ service cloud.firestore {
         && request.resource.data.expiresAt > request.time
         && request.resource.data.expiresAt <= request.time + duration.value(25, 'h');
 
-      // Documentos temporários são imutáveis
       allow update: if false;
 
-      // Permitir exclusão pelo proprietário ou quando burnAfterReading == true (enquanto ainda válido)
       allow delete: if resource != null
         && (
           (isOwnerAccount() && request.auth.uid == resource.data.ownerUid)
           || (resource.data.burnAfterReading == true && request.time < resource.data.expiresAt)
         );
+    }
+
+    // 3. Coleção temporária de sinalização WebRTC P2P: /p2p/{code6Digits}
+    // Armazena apenas metadados + SDP (< 20 KB); o arquivo trafega direto P2P sem compressão.
+    match /p2p/{code6Digits} {
+      allow list: if false;
+
+      allow get: if resource != null
+        && request.time < resource.data.expiresAt;
+
+      allow create: if isOwnerAccount()
+        && code6Digits.matches('^[0-9]{6}$')
+        && request.resource.data.keys().hasOnly([
+          'offerSdp',
+          'fileName',
+          'fileSize',
+          'fileType',
+          'ownerUid',
+          'createdAt',
+          'expiresAt'
+        ])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.offerSdp is string
+        && request.resource.data.offerSdp.toUtf8().size() > 0
+        && request.resource.data.offerSdp.toUtf8().size() < 20480
+        && request.resource.data.fileName is string
+        && request.resource.data.fileName.toUtf8().size() > 0
+        && request.resource.data.fileName.toUtf8().size() <= 256
+        && request.resource.data.fileSize is int
+        && request.resource.data.fileSize > 0
+        && request.resource.data.fileType is string
+        && request.resource.data.fileType.toUtf8().size() <= 128
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(20, 'm');
+
+      // Permite que o receptor (sem login) grave apenas answerSdp uma única vez antes de expirar
+      allow update: if resource != null
+        && request.time < resource.data.expiresAt
+        && !('answerSdp' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answerSdp'])
+        && request.resource.data.answerSdp is string
+        && request.resource.data.answerSdp.toUtf8().size() > 0
+        && request.resource.data.answerSdp.toUtf8().size() < 20480;
+
+      allow delete: if resource != null
+        && isOwnerAccount()
+        && request.auth.uid == resource.data.ownerUid;
     }
 
     // Bloqueia qualquer outra coleção por padrão

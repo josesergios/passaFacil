@@ -1473,3 +1473,186 @@ body {
     border-right: 1px solid rgba(255, 255, 255, 0.05);
   }
 }
+
+/* ==========================================================================
+   Envio Direto P2P (Sub-tabs, Dropzone, Preview e Barra de Progresso)
+   ========================================================================== */
+
+.sub-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+}
+
+.sub-tab {
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.sub-tab:hover:not(.active) {
+  color: var(--text-primary);
+}
+
+.sub-tab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-bright);
+}
+
+.p2p-dropzone {
+  border: 1.5px dashed rgba(6, 182, 212, 0.42);
+  border-radius: 12px;
+  background: rgba(6, 182, 212, 0.04);
+  padding: 20px 14px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.p2p-dropzone:hover,
+.p2p-dropzone.drag-over {
+  border-color: var(--accent-bright);
+  background: rgba(6, 182, 212, 0.1);
+}
+
+.p2p-dropzone-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  display: grid;
+  place-items: center;
+  margin-bottom: 2px;
+}
+
+.p2p-dropzone-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.p2p-dropzone-sub {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.file-preview-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-strong);
+}
+
+.file-preview-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(6, 182, 212, 0.3);
+  display: grid;
+  place-items: center;
+  font-size: 1.15rem;
+  flex-shrink: 0;
+}
+
+.file-preview-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.file-preview-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-meta {
+  font-size: 0.73rem;
+  color: var(--text-secondary);
+}
+
+.p2p-hint-box {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.p2p-quality-badge {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: #6EE7B7;
+}
+
+.p2p-progress-wrap {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.p2p-progress-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+
+.p2p-progress-label {
+  color: var(--accent-bright);
+  font-weight: 500;
+}
+
+.p2p-progress-pct {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.p2p-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.p2p-progress-bar {
+  width: 0%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--accent), #34D399);
+  transition: width 0.14s ease;
+}
+
