@@ -87,3 +87,45 @@ test('app.js não contém API Key hardcoded e .gitignore protege firebase-config
   assert.ok(appJs.includes('./firebase-config.js'), 'app.js deve carregar ./firebase-config.js dinamicamente');
   assert.ok(gitignore.includes('firebase-config.js'), '.gitignore deve ignorar firebase-config.js');
 });
+
+test('todas as propriedades state.<prop> usadas em app.js estão declaradas em const state', () => {
+  const appJs = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  const stateMatch = appJs.match(/const state = \{([\s\S]*?)\};/);
+  assert.ok(stateMatch, 'Deve encontrar declaração const state = { ... } em app.js');
+
+  const declared = new Set([...stateMatch[1].matchAll(/^\s*(\w+):/gm)].map((m) => m[1]));
+  const used = new Set([...appJs.matchAll(/\bstate\.(\w+)\b/g)].map((m) => m[1]));
+  const missing = [...used].filter((k) => !declared.has(k));
+
+  assert.deepEqual(missing, [], `Propriedades usadas em state.* mas não declaradas: ${missing.join(', ')}`);
+});
+
+test('todos os assets de sw.js existem no disco, são copiados no deploy-pages.yml e QR Code é 100% local', () => {
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy-pages.yml'), 'utf8');
+
+  const listMatch = sw.match(/const STATIC_ASSETS = \[([\s\S]*?)\];/);
+  assert.ok(listMatch, 'sw.js deve declarar STATIC_ASSETS');
+
+  const assets = [...listMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(assets.length >= 8, 'STATIC_ASSETS deve conter os arquivos principais do PWA');
+
+  for (const asset of assets) {
+    if (asset === './') continue;
+    const relPath = asset.replace(/^\.\//, '');
+    const absPath = path.join(ROOT, relPath);
+    assert.ok(fs.existsSync(absPath), `Asset listado no sw.js não existe no disco: ${relPath}`);
+    assert.ok(fs.statSync(absPath).size > 0, `Asset listado no sw.js está vazio: ${relPath}`);
+
+    if (!relPath.startsWith('icons/')) {
+      assert.ok(
+        workflow.includes(relPath),
+        `Asset ${relPath} está no sw.js mas não é copiado em deploy-pages.yml`
+      );
+    }
+  }
+
+  assert.ok(html.includes('src="./qrcode.min.js"'), 'index.html deve carregar ./qrcode.min.js localmente');
+  assert.equal(html.includes('cdn.jsdelivr.net'), false, 'index.html não deve depender de CDN externo para QR Code');
+});
