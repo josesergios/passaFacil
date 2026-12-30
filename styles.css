@@ -1475,83 +1475,36 @@ body {
 }
 
 /* ==========================================================================
-   Envio Direto P2P (Sub-tabs, Dropzone, Preview e Barra de Progresso)
+   Envio Direto P2P Unificado (Anexar Arquivo, Preview e Progresso)
    ========================================================================== */
 
-.sub-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding: 4px;
-  margin-bottom: 12px;
-  border-radius: var(--radius-sm);
-  background: var(--input-bg);
-  border: 1px solid var(--border);
-}
-
-.sub-tab {
-  height: 34px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--font-sans);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
-}
-
-.sub-tab:hover:not(.active) {
-  color: var(--text-primary);
-}
-
-.sub-tab.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-bright);
-}
-
-.p2p-dropzone {
-  border: 1.5px dashed rgba(6, 182, 212, 0.42);
-  border-radius: 12px;
-  background: rgba(6, 182, 212, 0.04);
-  padding: 20px 14px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  transition: border-color 0.18s ease, background-color 0.18s ease;
-}
-
-.p2p-dropzone:hover,
-.p2p-dropzone.drag-over {
+.create-drop-card.drag-over {
   border-color: var(--accent-bright);
-  background: rgba(6, 182, 212, 0.1);
+  box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.28);
 }
 
-.p2p-dropzone-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  background: var(--accent-soft);
+.attach-file-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed rgba(6, 182, 212, 0.42);
+  background: rgba(6, 182, 212, 0.05);
   color: var(--accent-bright);
-  display: grid;
-  place-items: center;
-  margin-bottom: 2px;
-}
-
-.p2p-dropzone-title {
-  font-size: 0.85rem;
+  font-family: var(--font-sans);
+  font-size: 0.79rem;
   font-weight: 600;
-  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
 }
 
-.p2p-dropzone-sub {
-  font-size: 0.74rem;
-  color: var(--text-secondary);
+.attach-file-btn:hover {
+  border-color: var(--accent-bright);
+  background: rgba(6, 182, 212, 0.12);
 }
 
 .file-preview-card {

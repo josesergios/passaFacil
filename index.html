@@ -388,95 +388,76 @@
             <div class="card-header-row">
               <div>
                 <h2 class="card-title">Criar Entrega Segura</h2>
-                <p class="card-subtitle">Envie texto temporário ou arquivo original via P2P</p>
+                <p class="card-subtitle">Cole um texto/link ou anexe um PDF/imagem sem compressão</p>
               </div>
               <span class="byte-counter" id="dropByteCounter">0 / 50 KB</span>
             </div>
 
-            <!-- Sub-seletor: Texto/Link vs Arquivo (P2P) -->
-            <div class="sub-tabs" role="tablist" aria-label="Tipo de Entrega Segura">
-              <button type="button" role="tab" class="sub-tab active" id="dropSubTabText" aria-selected="true">
-                Texto / Link
-              </button>
-              <button type="button" role="tab" class="sub-tab" id="dropSubTabFile" aria-selected="false">
-                Arquivo (P2P)
-              </button>
-            </div>
-
-            <!-- Formulário 1: Texto / Link (salvo no Firestore) -->
             <form id="createDropForm" class="stack-sm">
-              <textarea
-                id="dropContentInput"
-                class="input-textarea"
-                rows="3"
-                placeholder="Cole o texto, link ou código que deseja abrir em outro PC sem logar..."
-                maxlength="51200"
-                required
-              ></textarea>
+              <input type="file" id="p2pFileInput" class="hidden" />
 
-              <!-- Seletor de Validade -->
-              <div class="field-group">
-                <span class="field-label">Validade do código</span>
-                <div class="ttl-selector" role="radiogroup" aria-label="Validade da entrega">
-                  <button type="button" class="ttl-btn active" data-ttl="10" aria-checked="true" role="radio">10 min</button>
-                  <button type="button" class="ttl-btn" data-ttl="60" aria-checked="false" role="radio">1h</button>
-                  <button type="button" class="ttl-btn" data-ttl="1440" aria-checked="false" role="radio">24h</button>
+              <!-- Modo Texto / Link (oculto automaticamente quando há arquivo anexado) -->
+              <div id="dropTextGroup" class="stack-sm">
+                <textarea
+                  id="dropContentInput"
+                  class="input-textarea"
+                  rows="3"
+                  placeholder="Cole o texto, link ou código — ou arraste/anexe um arquivo abaixo..."
+                  maxlength="51200"
+                ></textarea>
+
+                <!-- Botão discreto para anexar PDF / Imagem P2P -->
+                <button type="button" class="attach-file-btn" id="p2pAttachBtn">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                  </svg>
+                  <span>Anexar arquivo (PDF / imagem sem compressão)</span>
+                </button>
+
+                <!-- Seletor de Validade -->
+                <div class="field-group">
+                  <span class="field-label">Validade do código</span>
+                  <div class="ttl-selector" role="radiogroup" aria-label="Validade da entrega">
+                    <button type="button" class="ttl-btn active" data-ttl="10" aria-checked="true" role="radio">10 min</button>
+                    <button type="button" class="ttl-btn" data-ttl="60" aria-checked="false" role="radio">1h</button>
+                    <button type="button" class="ttl-btn" data-ttl="1440" aria-checked="false" role="radio">24h</button>
+                  </div>
                 </div>
+
+                <!-- Toggle Autodestruir ao abrir -->
+                <label class="toggle-row" for="burnAfterReadingToggle">
+                  <div class="toggle-info">
+                    <span class="toggle-title">Autodestruir ao abrir</span>
+                    <span class="toggle-desc">Apaga imediatamente após a primeira leitura</span>
+                  </div>
+                  <span class="switch">
+                    <input type="checkbox" id="burnAfterReadingToggle" checked />
+                    <span class="switch-slider"></span>
+                  </span>
+                </label>
               </div>
 
-              <!-- Toggle Autodestruir ao abrir -->
-              <label class="toggle-row" for="burnAfterReadingToggle">
-                <div class="toggle-info">
-                  <span class="toggle-title">Autodestruir ao abrir</span>
-                  <span class="toggle-desc">Apaga imediatamente após a primeira leitura</span>
+              <!-- Preview do Arquivo Anexado (Modo P2P automático) -->
+              <div id="p2pSelectedGroup" class="stack-sm hidden">
+                <div class="file-preview-card" id="p2pSelectedFileBox">
+                  <span class="file-preview-icon" id="p2pSelectedFileIcon">📄</span>
+                  <div class="file-preview-info">
+                    <strong class="file-preview-name" id="p2pSelectedFileName">arquivo.pdf</strong>
+                    <span class="file-preview-meta" id="p2pSelectedFileMeta">0 KB • Original sem compressão</span>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" id="p2pClearFileBtn" title="Remover arquivo">×</button>
                 </div>
-                <span class="switch">
-                  <input type="checkbox" id="burnAfterReadingToggle" checked />
-                  <span class="switch-slider"></span>
-                </span>
-              </label>
+
+                <p class="p2p-hint-box">
+                  Envio direto P2P (0 bytes no servidor). Mantenha esta tela aberta até o outro dispositivo concluir o download.
+                </p>
+              </div>
 
               <button type="submit" class="btn btn-primary btn-full" id="createDropSubmitBtn">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 </svg>
-                <span>Gerar Código Seguro</span>
-              </button>
-            </form>
-
-            <!-- Formulário 2: Arquivo P2P (WebRTC direto sem compressão) -->
-            <form id="createP2pForm" class="stack-sm hidden">
-              <input type="file" id="p2pFileInput" class="hidden" />
-              <div class="p2p-dropzone" id="p2pDropzone" role="button" tabindex="0">
-                <div class="p2p-dropzone-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="17 8 12 3 7 8" />
-                    <line x1="12" y1="3" x2="12" y2="15" />
-                  </svg>
-                </div>
-                <strong class="p2p-dropzone-title">Toque ou arraste um PDF, imagem ou documento</strong>
-                <span class="p2p-dropzone-sub">Qualidade 100% original • Sem compressão • 0 bytes no servidor</span>
-              </div>
-
-              <div class="file-preview-card hidden" id="p2pSelectedFileBox">
-                <span class="file-preview-icon" id="p2pSelectedFileIcon">📄</span>
-                <div class="file-preview-info">
-                  <strong class="file-preview-name" id="p2pSelectedFileName">arquivo.pdf</strong>
-                  <span class="file-preview-meta" id="p2pSelectedFileMeta">0 KB • Original sem compressão</span>
-                </div>
-                <button type="button" class="btn btn-ghost btn-sm" id="p2pClearFileBtn">Trocar</button>
-              </div>
-
-              <p class="p2p-hint-box">
-                Mantenha esta tela aberta até o outro dispositivo concluir o download direto.
-              </p>
-
-              <button type="submit" class="btn btn-primary btn-full" id="createP2pSubmitBtn" disabled>
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                </svg>
-                <span>Gerar Código P2P (6 dígitos)</span>
+                <span id="createDropSubmitLabel">Gerar Código Seguro</span>
               </button>
             </form>
           </section>
