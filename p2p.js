@@ -9,6 +9,8 @@ const ICE_CONFIG = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
   ],
 };
 
@@ -16,7 +18,7 @@ const ICE_CONFIG = {
  * Aguarda coleta dos candidatos ICE (Vanilla ICE) com timeout seguro
  * para manter a sinalização em apenas 1 documento no Firestore.
  */
-function waitForIceGathering(pc, timeoutMs = 2500) {
+function waitForIceGathering(pc, timeoutMs = 4000) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -52,9 +54,9 @@ export async function createP2pSender(file, { onOpen, onProgress, onComplete, on
   };
 
   pc.addEventListener('connectionstatechange', () => {
-    if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+    if (pc.connectionState === 'failed') {
       if (!closed) {
-        onError?.(new Error('Conexão P2P interrompida (rede restritiva ou dispositivo desconectado).'));
+        onError?.(new Error('Conexão P2P falhou (rede restritiva ou firewall bloqueando P2P).'));
         close();
       }
     }
@@ -143,9 +145,9 @@ export async function createP2pReceiver(
   };
 
   pc.addEventListener('connectionstatechange', () => {
-    if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+    if (pc.connectionState === 'failed') {
       if (!completed && !closed) {
-        onError?.(new Error('Não foi possível estabelecer conexão direta P2P nesta rede.'));
+        onError?.(new Error('Não foi possível estabelecer conexão direta P2P nesta rede (firewall/NAT restritivo).'));
         close();
       }
     }
