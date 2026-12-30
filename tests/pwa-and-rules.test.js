@@ -46,6 +46,7 @@ test('firestore.rules mantém todas as garantias de segurança da auditoria (not
   assert.equal(rules.includes('.utf8()'), false, 'Não deve usar o método inexistente .utf8()');
   assert.ok(rules.includes('createdAt == request.time'), 'Deve validar createdAt == request.time');
   assert.ok(rules.includes("duration.value(25, 'h')"), 'Deve limitar validade máxima do expiresAt');
+  assert.ok(rules.includes('match /users/{uid}/p2p/{sessionId}'), 'Deve proteger sinalização P2P privada do Modo Pessoal');
   assert.ok(rules.includes('match /p2p/{code6Digits}'), 'Deve proteger sinalização WebRTC P2P');
   assert.ok(rules.includes("!('answerSdp' in resource.data)"), 'Deve permitir gravar answerSdp apenas uma vez');
   assert.ok(rules.includes('resource != null'), 'Deve proteger dereferência de resource.data');
