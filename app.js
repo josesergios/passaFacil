@@ -155,6 +155,7 @@ const state = {
   unsubscribeItems: null,
   personalP2pDocs: [],
   unsubscribePersonalP2p: null,
+  personalP2pReceivers: new Map(),
   activeDrop: null, // { code, content, type, expiresAtMs, burnAfterReading, isP2p, fileName, fileSize, chunkCount }
   p2pReceiver: null, // { blobUrl, fileName }
   countdownTimer: null,
@@ -844,8 +845,15 @@ function triggerBlobDownload(blobUrl, fileName) {
   a.remove();
 }
 
+function updatePersonalCounts() {
+  const total = (state.items?.length || 0) + (state.personalP2pDocs?.length || 0);
+  els.personalItemCount.textContent = `${total} ${total === 1 ? 'item' : 'itens'}`;
+  els.personalEmptyState.classList.toggle('hidden', total > 0);
+}
+
 function renderPersonalP2pList() {
   const docs = state.personalP2pDocs || [];
+  updatePersonalCounts();
   els.personalP2pList.innerHTML = '';
   els.personalP2pList.classList.toggle('hidden', docs.length === 0);
 
@@ -1359,9 +1367,7 @@ function updatePanelsVisibility() {
 }
 
 function renderPersonalItems() {
-  const count = state.items.length;
-  els.personalItemCount.textContent = `${count} ${count === 1 ? 'item' : 'itens'}`;
-  els.personalEmptyState.classList.toggle('hidden', count > 0);
+  updatePersonalCounts();
   els.personalItemsList.innerHTML = '';
 
   const fragment = document.createDocumentFragment();
