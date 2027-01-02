@@ -1611,3 +1611,61 @@ a:focus-visible,
   transition: width 0.14s ease;
 }
 
+/* ==========================================================================
+   Desktop / Website Responsive Layout (>= 768px)
+   ========================================================================== */
+
+@media (min-width: 768px) {
+  .app-shell {
+    max-width: 1080px;
+    border-left: none;
+    border-right: none;
+    margin: 0 auto;
+  }
+
+  .app-header {
+    padding: 14px 28px;
+  }
+
+  .app-main {
+    padding: 24px 28px 40px;
+  }
+
+  #personalAuthedContent:not(.hidden) {
+    display: grid;
+    grid-template-columns: 400px minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    align-items: start;
+    column-gap: 24px;
+    row-gap: 14px;
+  }
+
+  #personalAuthedContent > #personalComposerForm {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    position: sticky;
+    top: 84px;
+  }
+
+  #personalAuthedContent > .list-header,
+  #personalAuthedContent > #personalP2pList,
+  #personalAuthedContent > #personalItemsList,
+  #personalAuthedContent > #personalEmptyState {
+    grid-column: 2;
+  }
+
+  #personalAuthLoading,
+  #personalAuthGate,
+  #panelSafeDrop > .stack-md {
+    max-width: 660px;
+    margin-left: auto;
+    margin-right: auto;
+    width: 100%;
+  }
+
+  .app-footer {
+    padding: 16px 28px 24px;
+  }
+}
+
+
